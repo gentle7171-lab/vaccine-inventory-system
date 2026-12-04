@@ -380,6 +380,7 @@ input[type=number]{-moz-appearance:textfield}
                   <th style="width:200px;cursor:pointer;user-select:none" onclick="sortRecBy('name')">疫苗名稱 <span class="sort-ico" id="sort-ico-rec-name"></span></th>
                   <th class="c" style="width:100px;cursor:pointer;user-select:none" onclick="sortRecBy('qty')">盤點數量 <span class="sort-ico" id="sort-ico-rec-qty"></span></th>
                   <th class="c" style="width:96px;cursor:pointer;user-select:none" onclick="sortRecBy('time')">盤點時間 <span class="sort-ico" id="sort-ico-rec-time"></span></th>
+                  <th class="c" style="width:90px">盤點人</th>
                   <th>備註</th>
                   <th style="width:100px">修改</th>
                 </tr></thead>
@@ -2500,7 +2501,13 @@ async function renderInvList(){
     nc.className = 'notice n-warn';
   }
 
-  document.getElementById('inv-status').textContent = !anyLocked ? '尚未儲存' : hasUnlocked ? '部分品項待補登' : '此分頁已完成盤點';
+  let whoTxt = '';
+  if(anyLocked){
+    const un = await getUserNameMap(), byWho = {};
+    (existing||[]).forEach(r=>{ const k = r.saved_by || ''; const t = r.created_at || ''; if(!byWho[k] || t > byWho[k]) byWho[k] = t; });
+    whoTxt = Object.keys(byWho).map(k=>{ const t = byWho[k] ? new Date(byWho[k]) : null; return `${un[k]||k||'—'}${t?` ${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}`:''}`; }).join('、');
+  }
+  document.getElementById('inv-status').textContent = (!anyLocked ? '尚未儲存' : hasUnlocked ? '部分品項待補登' : '此分頁已完成盤點') + (whoTxt ? `・盤點人：${whoTxt}` : '');
 
   wrap.innerHTML = items.map(it => {
     const name = it.vaccine_master ? it.vaccine_master.tally_name : it.drug_code8;
@@ -2989,6 +2996,16 @@ let recIsAdmin = false;
 let recSelDate = '';
 let recSortKey = null, recSortDir = 'asc';
 
+// 員編 → 姓名（盤點人顯示用，快取 5 分鐘）
+let userNameCache = null, userNameAt = 0;
+async function getUserNameMap(){
+  if(userNameCache && Date.now()-userNameAt < 300000) return userNameCache;
+  const m = {};
+  try{ const { data } = await sb.from('users').select('emp_id,name'); (data||[]).forEach(u=>{ m[u.emp_id] = u.name; }); }catch(e){}
+  userNameCache = m; userNameAt = Date.now();
+  return m;
+}
+
 async function renderRecords(){
   const isAdmin = me.role === 'admin' || me.role === 'warehouse';
   recIsAdmin = isAdmin;
@@ -3033,17 +3050,16 @@ async function renderRecords(){
   const hasLot = new Set((ldx||[]).map(x=>x.drug_code8));
   // 更正過的盤點：找每筆紀錄的修改歷程（最早的原始數字、最後一次修改）
   const editMap = {};
+  const un = await getUserNameMap();
   try{
     const ids = data.map(r=>r.record_id);
     const { data: logs } = await sb.from('change_logs').select('*').in('record_id', ids.length ? ids : [-1]).eq('action_type','edit');
-    const { data: us } = await sb.from('users').select('emp_id,name');
-    const un = {}; (us||[]).forEach(u=>un[u.emp_id]=u.name);
     (logs||[]).sort((a,b)=>String(a.ts||'').localeCompare(String(b.ts||''))).forEach(l=>{
       const e = editMap[l.record_id] = editMap[l.record_id] || { first: l.old_qty, n: 0 };
       e.n++; e.last = l; e.who = un[l.operator] || l.operator || '';
     });
   }catch(e){}
-  recRawRows = data.map(r => ({ ...r, edit: editMap[r.record_id] || null, name: nameMap[r.drug_code8] || r.drug_code8, hasLot: hasLot.has(r.drug_code8), lots: (lmap[r.drug_code8+'|'+r.campus]||[]).sort((a,b)=>a.lot.localeCompare(b.lot)) }));
+  recRawRows = data.map(r => ({ ...r, saver: un[r.saved_by] || r.saved_by || '', edit: editMap[r.record_id] || null, name: nameMap[r.drug_code8] || r.drug_code8, hasLot: hasLot.has(r.drug_code8), lots: (lmap[r.drug_code8+'|'+r.campus]||[]).sort((a,b)=>a.lot.localeCompare(b.lot)) }));
   applyRecFilterSort();
 }
 
@@ -3096,6 +3112,7 @@ function applyRecFilterSort(){
         const tip = `原 ${r.edit.first} → ${r.tally_qty}${r.edit.n>1?`（共改 ${r.edit.n} 次）`:''}・${r.edit.who}${t?'・'+t:''}${l.reason?'・'+l.reason:''}`.replace(/"/g,'&quot;');
         return `<strong style="color:#A32D2D" title="${tip}">${r.tally_qty} ✏️</strong><div style="font-size:11px;color:#A32D2D">原 ${r.edit.first}</div>`; })() : `<strong>${r.tally_qty}</strong>`}</td>
       <td class="c" style="font-size:13px;white-space:nowrap">${recTimeCell(r)}</td>
+      <td class="c" style="font-size:14px;white-space:nowrap">${r.saver||'<span style="color:#bbb">—</span>'}</td>
       <td style="font-size:13px;color:#888">${r.note||''}</td>
       <td style="white-space:nowrap">
         <button class="btn btn-sm" style="font-size:13px;background:#1B3A6B;color:#fff;border-color:#1B3A6B"
@@ -3104,7 +3121,7 @@ function applyRecFilterSort(){
           onclick="openRecDelete('${r.record_id}','${r.name.replace(/'/g,'')}','${recSelDate}',${r.tally_qty})">🗑️ 刪除</button>
       </td>
     </tr>` + (r.lots.length>=2 ? r.lots.map(l=>`<tr style="background:#fafaf8">
-      ${recIsAdmin ? '<td></td>' : ''}<td style="padding-left:28px;font-size:13px;color:#555;font-family:monospace">↳ ${l.lot}</td><td class="c" style="font-size:14px">${l.qty}</td><td></td><td></td><td></td></tr>`).join('') : '');
+      ${recIsAdmin ? '<td></td>' : ''}<td style="padding-left:28px;font-size:13px;color:#555;font-family:monospace">↳ ${l.lot}</td><td class="c" style="font-size:14px">${l.qty}</td><td></td><td></td><td></td><td></td></tr>`).join('') : '');
   }).join('');
 }
 
