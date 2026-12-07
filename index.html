@@ -4237,7 +4237,7 @@ function frRenderEquip(){
       <td style="padding:8px;vertical-align:top;min-width:180px">${side('L')}${packIn('L')}</td>
       <td style="padding:8px;text-align:center;vertical-align:top"><label style="font-size:13px;white-space:nowrap"><input type="checkbox" ${frEq.layout[n]&&frEq.layout[n].thermo?'checked':''} onchange="frEqSet('layout.${n}.thermo',this.checked)"> 溫度計</label></td>
       <td style="padding:8px;vertical-align:top;min-width:180px">${side('R')}${packIn('R')}</td>
-      <td style="padding:8px;vertical-align:top">${inp('layout.'+n+'.note','Datalog／保全感應器','140px')}</td></tr>`;
+      <td style="padding:8px;vertical-align:top">${frLayerTempText(f,n)?`<div style="font-size:12px;color:#0E7C86;margin-bottom:4px;white-space:nowrap">🌡 ${frEsc(frLayerTempText(f,n))}</div>`:''}${inp('layout.'+n+'.note','Datalog／保全感應器','140px')}</td></tr>`;
   }).join('');
   ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:1100px;margin:0 auto;overflow:hidden">
     <div style="background:#1B3A6B;color:#fff;padding:12px 18px;display:flex;justify-content:space-between;align-items:center">
@@ -4263,7 +4263,7 @@ function frRenderEquip(){
       <div>
         <div style="font-weight:600;color:#1B3A6B;margin-bottom:4px">③ 疫苗平面配置圖</div>
         <div style="font-size:12px;color:#999;margin-bottom:6px">疫苗照冰箱配置圖帶入（改位置請到配置圖拖曳）。用 →／← 換左右邊；冷凍片照冰箱配置每層標的片數帶入（2 片左右各 1，1 片放左格）；有設定監視卡效期的會自動打勾。</div>
-        <div class="tbl-wrap" data-noexport><table data-nosort style="font-size:14px"><thead><tr><th></th><th>左</th><th class="c">高低溫度計</th><th>右</th><th>最右欄</th></tr></thead><tbody>${layers}</tbody></table></div>
+        <div class="tbl-wrap" data-noexport><table data-nosort style="font-size:14px"><thead><tr><th></th><th>左</th><th class="c">高低溫度計</th><th>右</th><th>最右欄<div style="font-size:11px;font-weight:400;color:#999">溫流圖溫層＋備註</div></th></tr></thead><tbody>${layers}</tbody></table></div>
         ${f.layers>5?`<div style="font-size:12px;color:#A32D2D;margin-top:6px">這台冰箱有 ${f.layers} 層，範本只有 5 層，第 6 層以後不會印出。</div>`:''}
       </div></div></div>`;
 }
@@ -4272,6 +4272,13 @@ function frEqPack(n, sd, v){
   const other = Number(lay['pack'+(sd==='L'?'R':'L')]) || 0;
   if((Number(v)||0) + other > 2){ alert('一層最多 2 片冷凍監視片，請先把另一格調少'); frRenderEquip(); return; }
   lay['pack'+sd] = v==='' ? '' : Number(v);
+}
+// 溫流圖（最新一次）這一層的溫層，例如「最高溫 4.1～6.7℃」
+function frLayerTempText(f, n, sep){
+  const maps = frMaps[f.id] || [], map = maps[0]; if(!map) return '';
+  const rank = frRank(map.layers), tag = rank.label[n-1] || '', st = rank.st[n-1];
+  const rng = st && st.lo!==null ? `${st.lo}～${st.hi}℃` : '';
+  return [tag, rng].filter(Boolean).join(sep || ' ');
 }
 async function frSaveEquip(){ return frSet('fridge_card_'+frEqFid, frEq); }
 async function frCloseEquip(){ if(await frSaveEquip()){ const ov = document.getElementById('fr-eq-ov'); if(ov) ov.remove(); appToast('已儲存設備資料卡'); } }
@@ -4289,8 +4296,17 @@ async function frExportEquip(){
   const setP = (tc, pi, text) => {
     const p = kids(tc,'p')[pi]; if(!p) return;
     const ts = [...p.getElementsByTagNameNS(W,'t')];
-    if(ts.length){ ts[0].textContent = text; ts[0].setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve'); ts.slice(1).forEach(t=>t.textContent=''); }
-    else { const r = doc.createElementNS(W,'w:r'), t = doc.createElementNS(W,'w:t'); t.setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve'); t.textContent = text; r.appendChild(t); p.appendChild(r); }
+    const lines = String(text).split('\n');
+    let lastR;
+    if(ts.length){ ts[0].textContent = lines[0]; ts[0].setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve'); ts.slice(1).forEach(t=>t.textContent=''); lastR = ts[0].parentNode; }
+    else { const r = doc.createElementNS(W,'w:r'), t = doc.createElementNS(W,'w:t'); t.setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve'); t.textContent = lines[0]; r.appendChild(t); p.appendChild(r); lastR = r; }
+    // 多行：同一段落用換行（w:br）接下去，格式沿用第一行
+    lines.slice(1).forEach(line=>{
+      const r = lastR.cloneNode(true); [...r.childNodes].forEach(c=>{ if(!(c.namespaceURI===W && c.localName==='rPr')) r.removeChild(c); });
+      r.appendChild(doc.createElementNS(W,'w:br'));
+      const t = doc.createElementNS(W,'w:t'); t.setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve'); t.textContent = line; r.appendChild(t);
+      lastR.parentNode.insertBefore(r, lastR.nextSibling); lastR = r;
+    });
   };
   const getP = (tc, pi) => { const p = kids(tc,'p')[pi]; return p ? [...p.getElementsByTagNameNS(W,'t')].map(t=>t.textContent).join('') : ''; };
   const box = on => on ? '■' : '□';
@@ -4330,7 +4346,15 @@ async function frExportEquip(){
     const th = cell(1,r,2), thPs = kids(th,'p');
     // 高低溫度計格子是直書，□ 在最後一段
     for(let i=thPs.length-1;i>=0;i--){ const tx = getP(th,i); if(/[□■]/.test(tx)){ setP(th,i, tx.replace(/[□■]/, box(lay.thermo))); break; } }
-    if(lay.note) setP(cell(1,r,4),0, lay.note);
+    const rightTxt = [frLayerTempText(f, n, '\n'), lay.note].filter(Boolean).join('\n');
+    if(rightTxt){
+      const rc = cell(1,r,4); setP(rc,0, rightTxt);
+      // 最右欄很窄：字改 8 號，溫度範圍才不會被拆成兩行
+      [...rc.getElementsByTagNameNS(W,'r')].forEach(run=>{
+        let rPr = kids(run,'rPr')[0]; if(!rPr){ rPr = doc.createElementNS(W,'w:rPr'); run.insertBefore(rPr, run.firstChild); }
+        ['sz','szCs'].forEach(nm=>{ kids(rPr,nm).forEach(x=>rPr.removeChild(x)); const e = doc.createElementNS(W,'w:'+nm); e.setAttributeNS(W,'w:val','16'); rPr.appendChild(e); });
+      });
+    }
   }
   zip.file('word/document.xml', new XMLSerializer().serializeToString(doc));
   const blob = await zip.generateAsync({ type:'blob', compression:'DEFLATE', mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
