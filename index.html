@@ -3928,7 +3928,7 @@ async function frLoadMonth(){
     // 新的月份：冷凍片沿用上個月，變色情況留空（顯示上月數值當參考）
     const prev = await frGet('fridge_month_'+shiftYm(ym,-1), null);
     // 監視卡效期／號碼按月份存：新月份沿用上個月的
-    frMonth = { color:{}, packs: prev ? JSON.parse(JSON.stringify(prev.packs||[])) : [], cards: prev && prev.cards ? JSON.parse(JSON.stringify(prev.cards)) : frCardsFromCfg(), breakTime:'', breakReason:'', _prevColor: prev ? prev.color||{} : {} };
+    frMonth = { color:{}, packs: prev ? JSON.parse(JSON.stringify(prev.packs||[])) : [], cards: prev && prev.cards ? JSON.parse(JSON.stringify(prev.cards)) : frCardsFromCfg(), packPlace: prev && prev.packPlace ? JSON.parse(JSON.stringify(prev.packPlace)) : {}, breakTime:'', breakReason:'', _prevColor: prev ? prev.color||{} : {} };
   } else {
     frMonth._prevColor = (await frGet('fridge_month_'+shiftYm(ym,-1), {})).color || {};
     if(!frMonth.cards){ frMonth.cards = frCardsFromCfg(); const { _prevColor, ...d } = frMonth; await frSet('fridge_month_'+ym, d); } // 舊月份第一次打開：把當時的監視卡資料固定下來
@@ -3940,6 +3940,30 @@ async function frLoadMonth(){
 // 監視卡：每個月份各自保存；沒有該月資料時用冰箱設定裡最新的
 function frCardsFromCfg(){ const c = {}; (frCfg.fridges||[]).forEach(f=>(f.items||[]).forEach(it=>{ if(it.cardExp||it.cardNo) c[it.id] = { exp: it.cardExp||'', no: it.cardNo||'' }; })); return c; }
 function frCard(it){ const c = frMonth && frMonth.cards && frMonth.cards[it.id]; return c ? c : { exp: it.cardExp||'', no: it.cardNo||'' }; }
+// 冷凍片放在哪：frMonth.packPlace = { 冷凍片序號: '冰箱id|層' }（每個月份各自存）
+function frPacksOn(fid, n){ const pp = (frMonth && frMonth.packPlace) || {}; return Object.keys(pp).filter(i=>pp[i]===fid+'|'+n).map(Number).sort((a,b)=>a-b); }
+function frPackWhere(i){ const v = ((frMonth && frMonth.packPlace) || {})[i]; if(!v) return ''; const [fid, n] = v.split('|'); const f = frCfg.fridges.find(x=>x.id===fid); return f ? `→ ${f.name} 第${n}層` : ''; }
+function frPackChips(fid, n){
+  const on = frPacksOn(fid, n), pk = frMonth.packs || [];
+  const chips = on.map(i=>`<div style="margin-top:4px"><span style="display:inline-flex;align-items:center;gap:3px;background:#E6F1FB;color:#0C447C;border-radius:6px;padding:1px 6px;font-size:12px">❄ #${i+1} ${frEsc((pk[i]||{}).exp||'無效期')}<span style="cursor:pointer;color:#888" title="拿掉" onclick="frPackSet(${i},'')">×</span></span></div>`).join('');
+  const free = pk.map((p,i)=>({p,i})).filter(x=>x.p.exp && !(frMonth.packPlace||{})[x.i]);
+  const add = on.length >= 2 ? '' : `<select class="inp" style="margin-top:4px;width:88px;font-size:12px;padding:1px 4px" onchange="if(this.value!=='')frPackSet(+this.value,'${fid}|${n}')">
+      <option value="">＋ 冷凍片</option>${free.map(x=>`<option value="${x.i}">#${x.i+1} ${frEsc(x.p.exp)}</option>`).join('')}${free.length?'':'<option value="" disabled>（清單沒有可放的）</option>'}</select>`;
+  return chips + add;
+}
+function frPackSet(i, place){
+  frMonth.packPlace = frMonth.packPlace || {};
+  if(place){ if(frPacksOn(...place.split('|').map((x,k)=>k?+x:x)).length >= 2){ alert('一層最多放 2 片冷凍片'); renderFridge(); return; } frMonth.packPlace[i] = place; }
+  else delete frMonth.packPlace[i];
+  renderFridge(); frSaveMonthSoon();
+}
+// 設備資料卡用：這層有幾片 → 分到左右格（2 片：左右各 1；1 片：放左格，左格沒有疫苗就放右格）
+function frPackSplit(f, n, side){
+  const k = frPacksOn(f.id, n).length; if(!k) return { L:0, R:0 };
+  if(k >= 2) return { L:1, R:1 };
+  const hasL = f.items.some(it=>it.layer===n && side[it.id]==='L');
+  return hasL ? { L:1, R:0 } : { L:0, R:1 };
+}
 function frSaveMonthSoon(){ clearTimeout(frMonthTimer); frMonthTimer = setTimeout(()=>{ const ym = document.getElementById('fr-month').value; const { _prevColor, ...d } = frMonth; frSet('fridge_month_'+ym, d); }, 600); }
 async function frSaveHosp(v){ frCfg.hospital = v.trim(); await frSaveCfg(); }
 
@@ -3990,7 +4014,8 @@ function renderFridge(){
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px">${pk.map((p,i)=>`<div style="display:flex;gap:6px;align-items:center">
       <span style="font-size:12px;color:#999;width:16px">${i+1}</span>
       <input class="inp" style="width:110px;font-size:14px" placeholder="效期 2027.07" value="${frEsc(p.exp)}" onchange="frMonth.packs[${i}].exp=this.value.trim();frSaveMonthSoon()">
-      <select class="inp" style="width:80px;font-size:14px" onchange="frMonth.packs[${i}].broken=this.value;frSaveMonthSoon()"><option${p.broken!=='是'?' selected':''}>否</option><option${p.broken==='是'?' selected':''}>是</option></select></div>`).join('')}</div>
+      <select class="inp" style="width:80px;font-size:14px" onchange="frMonth.packs[${i}].broken=this.value;frSaveMonthSoon()"><option${p.broken!=='是'?' selected':''}>否</option><option${p.broken==='是'?' selected':''}>是</option></select>
+      <span style="font-size:12px;color:#0E7C86;white-space:nowrap">${frPackWhere(i)}</span></div>`).join('')}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
       <input class="inp" style="flex:1;min-width:180px;font-size:14px" placeholder="破裂時間" value="${frEsc(frMonth.breakTime)}" onchange="frMonth.breakTime=this.value;frSaveMonthSoon()">
       <input class="inp" style="flex:2;min-width:240px;font-size:14px" placeholder="破裂原因：哪種疫苗、凍片破裂、破裂幾片" value="${frEsc(frMonth.breakReason)}" onchange="frMonth.breakReason=this.value;frSaveMonthSoon()">
@@ -4003,7 +4028,8 @@ function renderFridge(){
       return `<div class="fr-layer" data-fid="${f.id}" data-layer="${n}" ondragover="event.preventDefault();this.style.background='#EEF3FA'" ondragleave="this.style.background=''" ondrop="frDrop(event,this)" style="display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-top:1px solid #eee;min-height:52px">
         <div style="width:92px;flex-shrink:0"><div style="font-weight:600;color:#1B3A6B">第${n}層</div>
           ${tag?`<span style="display:inline-block;margin-top:3px;font-size:12px;color:#fff;background:${FR_TAG[tag]};border-radius:8px;padding:1px 7px">${tag}</span>`:''}
-          ${st&&st.lo!==null?`<div style="font-size:11px;color:#999;margin-top:2px">${st.lo}～${st.hi}℃</div>`:''}</div>
+          ${st&&st.lo!==null?`<div style="font-size:11px;color:#999;margin-top:2px">${st.lo}～${st.hi}℃</div>`:''}
+          ${frPackChips(f.id, n)}</div>
         <div style="flex:1;display:flex;flex-wrap:wrap;gap:6px">${its.map(it=>{
           const live = !!frCfg.live[it.code8], col = frMonth.color[it.id]||'', prev = frMonth._prevColor[it.id]||'';
           return `<div draggable="true" ondragstart="frDrag={fid:'${f.id}',id:'${it.id}'}" ondragover="event.preventDefault();event.stopPropagation();this.style.boxShadow='-3px 0 0 #1B3A6B'" ondragleave="this.style.boxShadow=''" ondrop="this.style.boxShadow='';frDropItem(event,'${f.id}','${it.id}')" title="拖曳可換層或調整順序" style="border:1px solid ${live?'#0E7C86':'#d5d9e2'};border-radius:8px;padding:6px 8px;background:#fff;min-width:150px;cursor:grab">
@@ -4168,7 +4194,8 @@ function frRenderEquip(){
         <span style="flex:1;font-size:14px">${frEsc(it.label)}${frCard(it).exp?'<span style="font-size:11px;color:#0E7C86;margin-left:4px">監視卡</span>':''}</span>
         <button class="btn btn-sm" style="font-size:12px;padding:1px 8px" title="換到另一邊" onclick="frEq.side['${it.id}']='${sd==='L'?'R':'L'}';frRenderEquip()">${sd==='L'?'→':'←'}</button></div>`).join('') || '<div style="color:#bbb;font-size:13px">（空）</div>';
     const lay = frEq.layout[n] || {};
-    const packIn = sd => `<div style="display:flex;gap:4px;align-items:center;margin-top:6px;font-size:13px;color:#666">冷凍片 <select class="inp" style="width:64px;font-size:13px;padding:2px 4px" onchange="frEqPack(${n},'${sd}',this.value)">${['','1','2'].map(v=>`<option value="${v}"${String(lay['pack'+sd]??'')===v?' selected':''}>${v===''?'—':v}</option>`).join('')}</select> 片</div>`;
+    const sp = frPackSplit(f, n, frEq.side);
+    const packIn = sd => `<div style="margin-top:6px;font-size:13px;color:#666">冷凍片 <b>${sp[sd]||'—'}</b> 片</div>`;
     return `<tr><td style="padding:8px;color:#666;white-space:nowrap;vertical-align:top">第${'一二三四五'[n-1]}層${n>f.layers?'<div style="font-size:11px;color:#bbb">冰箱沒有這層</div>':''}</td>
       <td style="padding:8px;vertical-align:top;min-width:180px">${side('L')}${packIn('L')}</td>
       <td style="padding:8px;text-align:center;vertical-align:top"><label style="font-size:13px;white-space:nowrap"><input type="checkbox" ${frEq.layout[n]&&frEq.layout[n].thermo?'checked':''} onchange="frEqSet('layout.${n}.thermo',this.checked)"> 溫度計</label></td>
@@ -4198,7 +4225,7 @@ function frRenderEquip(){
       </div>
       <div>
         <div style="font-weight:600;color:#1B3A6B;margin-bottom:4px">③ 疫苗平面配置圖</div>
-        <div style="font-size:12px;color:#999;margin-bottom:6px">疫苗照冰箱配置圖帶入（改位置請到配置圖拖曳）。用 →／← 換左右邊；每格下面選冷凍監視片片數（一層左右加起來最多 2 片）；有設定監視卡效期的會自動打勾。</div>
+        <div style="font-size:12px;color:#999;margin-bottom:6px">疫苗照冰箱配置圖帶入（改位置請到配置圖拖曳）。用 →／← 換左右邊；冷凍片照冰箱配置每層標的片數帶入（2 片左右各 1，1 片放左格）；有設定監視卡效期的會自動打勾。</div>
         <div class="tbl-wrap" data-noexport><table data-nosort style="font-size:14px"><thead><tr><th></th><th>左</th><th class="c">高低溫度計</th><th>右</th><th>最右欄</th></tr></thead><tbody>${layers}</tbody></table></div>
         ${f.layers>5?`<div style="font-size:12px;color:#A32D2D;margin-top:6px">這台冰箱有 ${f.layers} 層，範本只有 5 層，第 6 層以後不會印出。</div>`:''}
       </div></div></div>`;
@@ -4259,7 +4286,7 @@ async function frExportEquip(){
     [['L',1],['R',3]].forEach(([sd,c])=>{
       const g = its.filter(it=>e.side[it.id]===sd);
       setP(cell(1,r,c),0, '疫苗名稱：' + g.map(it=>it.label).join('、'));
-      const hasCard = g.some(it=>frCard(it).exp), pk = Number(lay['pack'+sd]) || 0;
+      const hasCard = g.some(it=>frCard(it).exp), pk = frPackSplit(f, n, e.side)[sd] || 0;
       setP(cell(1,r+1,c),0, `溫度監視卡  ${box(hasCard)}`);
       setP(cell(1,r+1,c),1, `冷凍監視片  ${box(pk>0)}  ${pk>0?pk:'    '}  片`);
     });
