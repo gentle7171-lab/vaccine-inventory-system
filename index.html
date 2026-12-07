@@ -4249,7 +4249,7 @@ function frRenderEquip(){
         ${row('使用單位名稱', inp('unit'))}
         ${row('保管人', inp('keeper'))}
         ${row('購置日期', `<div style="display:flex;gap:6px">${inp('buyDate','年月日','150px')}<span style="color:#666;font-size:14px;align-self:center">使用年限</span>${inp('years','','90px')}</div>`)}
-        ${row('類別', radio('kind','fridge','冰箱')+radio('kind','cabinet','冷藏櫃')+'　'+radio('doors','2','2門')+radio('doors','3','3門'))}
+        ${row('規格', `<div>${radio('kind','vaccine','疫苗藥品冷藏冰箱')}${radio('kind','home','家用電器冷藏冰箱')}</div><div style="margin-top:4px">${radio('doors','1','單門')}${radio('doors','2','雙門')}${radio('doors','3','三門')}</div>`)}
         ${row('廠牌／型號', `<div style="display:flex;gap:6px">${inp('brand','廠牌')}${inp('model','型號')}</div>`)}
         ${row('外部尺寸（公分）', `<div style="display:flex;gap:6px">${inp('sizeL','長')}${inp('sizeW','寬')}${inp('sizeH','高')}</div>`)}
         ${row('內部容積（公升）', inp('volume','','120px'))}
@@ -4312,8 +4312,6 @@ async function frExportEquip(){
   const fill = (t, r, c, v) => { if(v!=='' && v!=null) setP(cell(t,r,c), 0, String(v)); };
   // 第 1 張表：基本資料卡
   fill(0,1,1, e.unit); fill(0,2,1, e.keeper); fill(0,3,1, e.buyDate); fill(0,3,3, e.years);
-  setP(cell(0,5,2), 0, e.kind==='fridge' ? `${box(e.doors==='2')}2門  ${box(e.doors==='3')}3門` : '□2門  □3門');
-  setP(cell(0,5,4), 0, e.kind==='cabinet' ? `${box(e.doors==='2')}2門  ${box(e.doors==='3')}3門` : '□2門  □3門');
   fill(0,6,2, e.brand); fill(0,6,4, e.model);
   if(e.sizeL) setP(cell(0,7,2),0,`${e.sizeL} 公分`); if(e.sizeW) setP(cell(0,7,4),0,`${e.sizeW} 公分`); if(e.sizeH) setP(cell(0,7,6),0,`${e.sizeH} 公分`);
   if(e.volume) setP(cell(0,8,1),0,`${e.volume} 公升`);
@@ -4356,6 +4354,22 @@ async function frExportEquip(){
         ['sz','szCs'].forEach(nm=>{ kids(rPr,nm).forEach(x=>rPr.removeChild(x)); const e = doc.createElementNS(W,'w:'+nm); e.setAttributeNS(W,'w:val','24'); rPr.appendChild(e); });
       });
     }
+  }
+  // 類別改成院內格式：規格｜■疫苗藥品冷藏冰箱 □家用電器冷藏冰箱／□單門 □雙門 □三門（兩列）
+  { const t1 = tbls[0], r5 = kids(t1,'tr')[5], cs = kids(r5,'tc');
+    const tcPr = tc => kids(tc,'tcPr')[0];
+    const setAttr = (tc, name, val) => { const pr = tcPr(tc); let el = kids(pr,name)[0]; if(!el){ el = doc.createElementNS(W,'w:'+name); pr.appendChild(el); } if(val===null) el.removeAttributeNS(W,'val'); else el.setAttributeNS(W,'w:val', val); return el; };
+    setP(cs[1],0,'規格'); setAttr(cs[1],'vMerge','restart');
+    setAttr(cs[2],'gridSpan','18'); kids(tcPr(cs[2]),'tcW')[0].setAttributeNS(W,'w:w','3484');
+    r5.removeChild(cs[3]); r5.removeChild(cs[4]);
+    const kindTxt = `${box(e.kind==='vaccine')}疫苗藥品冷藏冰箱　　${box(e.kind==='home')}家用電器冷藏冰箱`;
+    const doorTxt = `${box(e.doors==='1')}單門　${box(e.doors==='2')}雙門　${box(e.doors==='3')}三門`;
+    setP(cs[2],0,kindTxt);
+    const r5b = r5.cloneNode(true), cb = kids(r5b,'tc');
+    setP(cb[0],0,''); const vm0 = kids(tcPr(cb[0]),'vMerge')[0]; if(vm0) vm0.removeAttributeNS(W,'val');
+    setP(cb[1],0,''); const vm1 = kids(tcPr(cb[1]),'vMerge')[0]; if(vm1) vm1.removeAttributeNS(W,'val');
+    setP(cb[2],0,doorTxt);
+    t1.insertBefore(r5b, r5.nextSibling);
   }
   // 配置圖最右欄加寬（左右疫苗欄各讓一點），標楷體 12 號「最高溫層」才排得下一行
   { const t2 = tbls[1], gc = [...t2.getElementsByTagNameNS(W,'gridCol')], newGrid = ['1027','2910','1267','2910','1400'];
