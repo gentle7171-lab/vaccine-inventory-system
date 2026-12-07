@@ -1107,7 +1107,13 @@ input[type=number]{-moz-appearance:textfield}
           <div id="hissetup-panel-body" style="margin-top:10px"></div>
         </div>
 
-        <div id="lotuse-panel" style="display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
+        <div id="packexp-panel" style="display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
+          <div style="font-size:15px;font-weight:600;color:#1B3A6B">❄️ 冷凍片快到期 <span id="packexp-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
+          <div style="font-size:12px;color:#999;margin-top:4px">冰箱配置各層填的冷凍片，到期前 2 個月就列出來，請換掉。</div>
+          <div id="packexp-panel-body" style="margin-top:10px"></div>
+        </div>
+
+        <div id="lotuse-panel" style=""display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
           <div style="font-size:15px;font-weight:600;color:#1B3A6B">💉 待確認的耗用批號 <span id="lotuse-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
           <div style="font-size:12px;color:#999;margin-top:4px">最近 14 天：院區打了「燈號沒開」或「上次盤點是 0」的批號。</div>
           <div id="lotuse-panel-body" style="margin-top:10px"></div>
@@ -3546,7 +3552,7 @@ async function renderHisSetupPanel(){
 }
 
 // 主檔維護分頁上的紅色數字提醒：有新批號還沒去院內系統設定時，不用特地點進提醒中心才看得到
-let masterBadgeHis = 0, masterBadgeLab = 0, masterBadgeManual = 0, masterBadgeStaff = 0, masterBadgeLotEmpty = 0, masterBadgeMrMis = 0, masterBadgeTally = 0, masterBadgeLotUse = 0, masterBadgeRecon = 0;
+let masterBadgeHis = 0, masterBadgeLab = 0, masterBadgeManual = 0, masterBadgeStaff = 0, masterBadgeLotEmpty = 0, masterBadgeMrMis = 0, masterBadgeTally = 0, masterBadgeLotUse = 0, masterBadgeRecon = 0, masterBadgePackExp = 0;
 async function refreshMasterTabBadge(count, labCount, manualCount, staffCount){
   const badgeEl = document.getElementById('tab-badge-master');
   if(!badgeEl) return;
@@ -3568,6 +3574,7 @@ async function refreshMasterTabBadge(count, labCount, manualCount, staffCount){
     try{ masterBadgeTally = (me && me.role==='admin') ? (await fetchTallyCheck()).badge : 0; }catch(e){ masterBadgeTally = 0; }
     try{ masterBadgeLotUse = (me && me.role==='admin') ? (await fetchLotUsagePending()).length : 0; }catch(e){ masterBadgeLotUse = 0; }
     try{ masterBadgeRecon = (me && me.role==='admin') ? (await fetchCampusRecon()).list.length : 0; }catch(e){ masterBadgeRecon = 0; }
+    try{ masterBadgePackExp = (me && me.role==='admin') ? (await fetchPackExpiring()).length : 0; }catch(e){ masterBadgePackExp = 0; }
   }
   if(count===undefined){
     const { data: lots } = await sb.from('lot_details').select('drug_code8,campus,lot_no,status,his_setup');
@@ -3583,11 +3590,12 @@ async function refreshMasterTabBadge(count, labCount, manualCount, staffCount){
     count = Object.values(groups).filter(done=>!done).length;
   }
   masterBadgeHis = count;
-  const total = masterBadgeHis + masterBadgeLab + masterBadgeManual + masterBadgeStaff + masterBadgeLotEmpty + masterBadgeMrMis + masterBadgeTally + masterBadgeLotUse + masterBadgeRecon;
+  const total = masterBadgeHis + masterBadgeLab + masterBadgeManual + masterBadgeStaff + masterBadgeLotEmpty + masterBadgeMrMis + masterBadgeTally + masterBadgeLotUse + masterBadgeRecon + masterBadgePackExp;
   const parts = [];
   if(masterBadgeHis) parts.push(`🆕 待設定批號（院內系統）<b>${masterBadgeHis}</b> 筆：新批號還沒到院內系統設定，調劑端會選不到`);
   if(masterBadgeLab) parts.push(`🧾 待收檢驗單 <b>${masterBadgeLab}</b> 筆：有耗用但檢驗單還沒標記收齊`);
   if(masterBadgeStaff) parts.push(`🏥 員工院區待登記 <b>${masterBadgeStaff}</b> 筆：員工品項的斗六／虎尾還沒登記`);
+  if(masterBadgePackExp) parts.push(`❄️ 冷凍片快到期 <b>${masterBadgePackExp}</b> 片：2 個月內到期，請換掉`);
   if(masterBadgeRecon) parts.push(`🏥 院區對帳 <b>${masterBadgeRecon}</b> 筆：院區盤點跟耗用對不上`);
   if(masterBadgeLotUse) parts.push(`💉 待確認的耗用批號 <b>${masterBadgeLotUse}</b> 筆：院區打了沒在用的批號`);
   if(masterBadgeTally) parts.push(`🔍 盤點對不上 <b>${masterBadgeTally}</b> 筆：盤點、NIIS、月報表數字不一樣`);
@@ -3950,8 +3958,11 @@ function frPackList(){
 }
 function frPackChips(fid, n){
   const on = frPacksOn(fid, n);
-  const rows = on.map((p,k)=>`<div style="margin-top:4px;display:flex;align-items:center;gap:3px">❄<input class="inp" style="width:70px;font-size:12px;padding:1px 4px" placeholder="2027.07" value="${frEsc(p.exp)}" onchange="frPackEdit('${fid}',${n},${k},this.value)"><span style="cursor:pointer;color:#888" title="拿掉" onclick="frPackDel('${fid}',${n},${k})">×</span></div>`).join('');
-  const add = on.length >= 2 ? '' : `<button class="btn btn-sm" style="margin-top:4px;font-size:12px;padding:1px 8px" onclick="frPackAdd('${fid}',${n})">＋ 冷凍片</button>`;
+  const rows = on.map((p,k)=>`<div style="margin-top:5px;display:flex;align-items:center;gap:4px;width:100%">
+      <span style="font-size:12px;color:#378ADD;flex-shrink:0">❄</span>
+      <input class="inp" style="width:66px;min-width:0;box-sizing:border-box;font-size:12px;padding:2px 4px;height:24px" placeholder="2027.07" value="${frEsc(p.exp)}" onchange="frPackEdit('${fid}',${n},${k},this.value)">
+      <span style="cursor:pointer;color:#aaa;font-size:14px;line-height:1;flex-shrink:0;padding:0 2px" title="拿掉" onclick="frPackDel('${fid}',${n},${k})">×</span></div>`).join('');
+  const add = on.length >= 2 ? '' : `<button class="btn btn-sm" style="margin-top:5px;font-size:12px;padding:1px 8px;height:24px" onclick="frPackAdd('${fid}',${n})">＋ 冷凍片</button>`;
   return rows + add;
 }
 function frPackAdd(fid, n){
@@ -4022,11 +4033,11 @@ function renderFridge(){
   const packHtml = `<div style="background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:14px">
     <div style="font-size:15px;font-weight:600;color:#1B3A6B;margin-bottom:4px">❄️ ${ym.replace('-','/')} 冷凍片 <span style="font-size:12px;font-weight:400;color:#999">照下面各層填的效期自動列出</span></div>
     ${pk.length>9?`<div style="font-size:13px;color:#A32D2D;margin-bottom:6px">共 ${pk.length} 片，月報表範本只有 9 格，第 10 片以後不會印出。</div>`:''}
-    ${pk.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px 12px">${pk.map((p,i)=>`<div style="display:flex;gap:6px;align-items:center;font-size:14px">
-      <span style="font-size:12px;color:#999;width:18px">${i+1}</span>
-      <span style="color:#666;font-size:13px;flex:1">${frEsc(p.fname)} 第${p.n}層</span>
-      <span style="width:72px">${frEsc(p.exp)||'<span style="color:#C77700">未填效期</span>'}</span>
-      <span style="font-size:12px;color:#999">破損</span><select class="inp" style="width:64px;font-size:13px;padding:2px 4px" onchange="frPackBroken('${p.fid}',${p.n},${p.k},this.value)"><option${p.broken!=='是'?' selected':''}>否</option><option${p.broken==='是'?' selected':''}>是</option></select></div>`).join('')}</div>`
+    ${pk.length ? (()=>{ const groups = []; pk.forEach((p,i)=>{ const g = groups.find(x=>x.fid===p.fid && x.n===p.n); if(g) g.items.push({...p,i}); else groups.push({ fid:p.fid, n:p.n, fname:p.fname, items:[{...p,i}] }); });
+      const cell = p => `<td style="padding:6px 10px;white-space:nowrap"><span style="display:inline-block;width:18px;font-size:12px;color:#bbb">${p.i+1}</span><span style="display:inline-block;width:64px">${frEsc(p.exp)||'<span style="color:#C77700">未填</span>'}</span>
+        <span style="font-size:12px;color:#999;margin:0 4px 0 6px">破損</span><select class="inp" style="width:58px;font-size:13px;padding:1px 4px;height:26px" onchange="frPackBroken('${p.fid}',${p.n},${p.k},this.value)"><option${p.broken!=='是'?' selected':''}>否</option><option${p.broken==='是'?' selected':''}>是</option></select></td>`;
+      return `<table style="border-collapse:collapse;font-size:14px;width:auto"><tbody>${groups.map(g=>`<tr style="border-top:1px solid #f0f0f0">
+        <td style="padding:6px 12px 6px 0;color:#666;white-space:nowrap">${frEsc(g.fname)}・第${g.n}層</td>${cell(g.items[0])}${g.items[1]?cell(g.items[1]):'<td></td>'}</tr>`).join('')}</tbody></table>`; })()
       : '<div style="font-size:13px;color:#bbb">還沒有冷凍片，在下面各層按「＋ 冷凍片」填效期</div>'}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
       <input class="inp" style="flex:1;min-width:180px;font-size:14px" placeholder="破裂時間" value="${frEsc(frMonth.breakTime)}" onchange="frMonth.breakTime=this.value;frSaveMonthSoon()">
@@ -4038,7 +4049,7 @@ function renderFridge(){
       const n = i+1, tag = rank ? rank.label[i] : '', st = rank ? rank.st[i] : null;
       const its = f.items.filter(it=>it.layer===n);
       return `<div class="fr-layer" data-fid="${f.id}" data-layer="${n}" ondragover="event.preventDefault();this.style.background='#EEF3FA'" ondragleave="this.style.background=''" ondrop="frDrop(event,this)" style="display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-top:1px solid #eee;min-height:52px">
-        <div style="width:92px;flex-shrink:0"><div style="font-weight:600;color:#1B3A6B">第${n}層</div>
+        <div style="width:112px;flex-shrink:0;padding-right:6px;box-sizing:border-box"><div style="font-weight:600;color:#1B3A6B">第${n}層</div>
           ${tag?`<span style="display:inline-block;margin-top:3px;font-size:12px;color:#fff;background:${FR_TAG[tag]};border-radius:8px;padding:1px 7px">${tag}</span>`:''}
           ${st&&st.lo!==null?`<div style="font-size:11px;color:#999;margin-top:2px">${st.lo}～${st.hi}℃</div>`:''}
           ${frPackChips(f.id, n)}</div>
@@ -7301,6 +7312,7 @@ function switchMasterSub(tab){
     renderTallyChkPanel();
     renderLotUsagePanel();
     renderCampusReconPanel();
+    renderPackExpPanel();
     renderMultiLotPanel();
     renderRestockPanel();
   }
@@ -7918,6 +7930,44 @@ async function commitUsageUpload(){
   usageDoseGrouped = [];
   usageCampusGrouped = []; usageHasWindow = false; usageLotCampusGrouped = [];
   renderUploadHistory();
+}
+
+/* ══════════════ 冷凍片快到期：本月（沒有就上個月）冰箱配置各層的冷凍片，效期在 2 個月內或已過期 ══════════════ */
+function frParseExpEnd(t){
+  const m = String(t||'').trim().match(/^(\d{3,4})\D+(\d{1,2})(?:\D+(\d{1,2}))?/);
+  if(!m) return null;
+  let y = +m[1]; if(y < 1000) y += 1911; // 民國年
+  const mo = +m[2]; if(mo<1 || mo>12) return null;
+  const d = m[3] ? +m[3] : new Date(y, mo, 0).getDate(); // 只寫到月份就算到月底
+  return `${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+}
+async function fetchPackExpiring(){
+  const ym = todayStr().slice(0,7);
+  const cfg = await frGet('fridge_config', null); if(!cfg) return [];
+  const mon = await frGet('fridge_month_'+ym, null) || await frGet('fridge_month_'+shiftYm(ym,-1), null) || {};
+  const lp = mon.layerPacks || {};
+  const t = todayStr(), lim = (()=>{ const d = new Date(t); d.setMonth(d.getMonth()+2); return d.toISOString().slice(0,10); })();
+  const out = [];
+  (cfg.fridges||[]).forEach(f=>{ for(let n=1;n<=f.layers;n++) (lp[f.id+'|'+n]||[]).forEach(p=>{
+    const end = frParseExpEnd(p.exp); if(!end || end > lim) return;
+    out.push({ fname:f.name, n, exp:p.exp, end, expired: end < t });
+  }); });
+  return out.sort((a,b)=>a.end.localeCompare(b.end));
+}
+async function renderPackExpPanel(){
+  const panel = document.getElementById('packexp-panel'); if(!panel) return;
+  if(!me || me.role!=='admin'){ panel.style.display = 'none'; return; }
+  panel.style.display = '';
+  const body = document.getElementById('packexp-panel-body');
+  let list; try{ list = await fetchPackExpiring(); }catch(e){ body.innerHTML = `<div style="color:#A32D2D;font-size:13px">檢查失敗：${e.message}</div>`; return; }
+  document.getElementById('packexp-count-badge').textContent = list.length ? `（${list.length}片）` : '';
+  masterBadgePackExp = list.length; refreshMasterTabBadge(masterBadgeHis);
+  if(!list.length){ body.innerHTML = '<div style="padding:12px;text-align:center;color:#bbb;font-size:14px">目前沒有快到期的冷凍片</div>'; return; }
+  body.innerHTML = `<table style="border-collapse:collapse;font-size:14px;width:auto"><tbody>${list.map(x=>`<tr style="border-top:1px solid #f0f0f0">
+      <td style="padding:6px 16px 6px 0;color:#666;white-space:nowrap">${frEscU(x.fname)}・第${x.n}層</td>
+      <td style="padding:6px 16px 6px 0;white-space:nowrap;font-weight:600">${frEscU(x.exp)}</td>
+      <td style="padding:6px 0;white-space:nowrap;color:${x.expired?'#A32D2D':'#8A5A12'}">${x.expired?'已過期，請丟掉':'2 個月內到期，請換掉'}</td></tr>`).join('')}</tbody></table>
+    <div style="font-size:12px;color:#999;margin-top:6px">換掉後到「冰箱配置」那一層改成新冷凍片的效期，這裡就會消失。效期只寫到月份的，算到那個月底。</div>`;
 }
 
 /* ══════════════ 院區批號檢查：院區打了「燈號沒開」或「上次盤點是 0」的批號 ══════════════
