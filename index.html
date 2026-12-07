@@ -3973,6 +3973,18 @@ function frPackAdd(fid, n){
 }
 function frPackEdit(fid, n, idx, v){ const p = frPacksOn(fid, n)[idx]; if(!p) return; p.exp = v.trim(); renderFridge(); frSaveMonthSoon(); }
 function frPackBroken(fid, n, idx, v){ const p = frPacksOn(fid, n)[idx]; if(!p) return; p.broken = v; frSaveMonthSoon(); }
+// 照效期合併：同效期一列，記片數和放在哪（月報表冷凍片欄位只有 9 格，用效期分組印）
+function frPackGroups(){
+  const g = {};
+  frPackList().forEach(p=>{
+    const k = p.exp || '';
+    const x = g[k] = g[k] || { exp:k, count:0, locs:{}, broken:'否', packs:[] };
+    x.count++; x.packs.push(p); if(p.broken==='是') x.broken = '是';
+    const lab = `${p.fname} 第${p.n}層`; x.locs[lab] = (x.locs[lab]||0) + 1;
+  });
+  return Object.values(g).sort((a,b)=> (a.exp===''?1:0)-(b.exp===''?1:0) || String(frParseExpEnd(a.exp)||a.exp).localeCompare(String(frParseExpEnd(b.exp)||b.exp)));
+}
+function frPackGroupBroken(exp, v){ frPackList().filter(p=>(p.exp||'')===exp).forEach(p=>{ frPacksOn(p.fid, p.n)[p.k].broken = v; }); frSaveMonthSoon(); }
 function frPackDel(fid, n, idx){
   const k = fid+'|'+n, arr = (frMonth.layerPacks||{})[k] || [];
   arr.splice(idx,1); if(!arr.length) delete frMonth.layerPacks[k];
@@ -4029,15 +4041,17 @@ function renderFridge(){
   const box = document.getElementById('fr-body');
   if(!frCfg) return;
   const ym = document.getElementById('fr-month').value;
-  const pk = frPackList();
+  const pg = frPackGroups(), pkTotal = pg.reduce((a,x)=>a+x.count,0);
   const packHtml = `<div style="background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:14px">
-    <div style="font-size:15px;font-weight:600;color:#1B3A6B;margin-bottom:4px">❄️ ${ym.replace('-','/')} 冷凍片 <span style="font-size:12px;font-weight:400;color:#999">照下面各層填的效期自動列出</span></div>
-    ${pk.length>9?`<div style="font-size:13px;color:#A32D2D;margin-bottom:6px">共 ${pk.length} 片，月報表範本只有 9 格，第 10 片以後不會印出。</div>`:''}
-    ${pk.length ? (()=>{ const groups = []; pk.forEach((p,i)=>{ const g = groups.find(x=>x.fid===p.fid && x.n===p.n); if(g) g.items.push({...p,i}); else groups.push({ fid:p.fid, n:p.n, fname:p.fname, items:[{...p,i}] }); });
-      const cell = p => `<td style="padding:6px 10px;white-space:nowrap"><span style="display:inline-block;width:18px;font-size:12px;color:#bbb">${p.i+1}</span><span style="display:inline-block;width:64px">${frEsc(p.exp)||'<span style="color:#C77700">未填</span>'}</span>
-        <span style="font-size:12px;color:#999;margin:0 4px 0 6px">破損</span><select class="inp" style="width:58px;font-size:13px;padding:1px 4px;height:26px" onchange="frPackBroken('${p.fid}',${p.n},${p.k},this.value)"><option${p.broken!=='是'?' selected':''}>否</option><option${p.broken==='是'?' selected':''}>是</option></select></td>`;
-      return `<table style="border-collapse:collapse;font-size:14px;width:auto"><tbody>${groups.map(g=>`<tr style="border-top:1px solid #f0f0f0">
-        <td style="padding:6px 12px 6px 0;color:#666;white-space:nowrap">${frEsc(g.fname)}・第${g.n}層</td>${cell(g.items[0])}${g.items[1]?cell(g.items[1]):'<td></td>'}</tr>`).join('')}</tbody></table>`; })()
+    <div style="font-size:15px;font-weight:600;color:#1B3A6B;margin-bottom:6px">❄️ ${ym.replace('-','/')} 冷凍片 <span style="font-size:12px;font-weight:400;color:#999">照下面各層填的效期自動整理，共 ${pkTotal} 片</span></div>
+    ${pg.length>9?`<div style="font-size:13px;color:#A32D2D;margin-bottom:6px">有 ${pg.length} 種效期，月報表冷凍片欄位只有 9 格，第 10 種以後不會印出。</div>`:''}
+    ${pg.length ? `<table style="border-collapse:collapse;font-size:14px;width:auto"><thead><tr style="color:#999;font-size:12px">
+        <th style="text-align:left;font-weight:400;padding:4px 16px 4px 0">效期</th><th style="font-weight:400;padding:4px 16px 4px 0">片數</th><th style="text-align:left;font-weight:400;padding:4px 16px 4px 0">放在哪</th><th style="font-weight:400;padding:4px 0">破損</th></tr></thead>
+      <tbody>${pg.map(x=>`<tr style="border-top:1px solid #f0f0f0">
+        <td style="padding:6px 16px 6px 0;font-weight:600;white-space:nowrap">${x.exp?frEsc(x.exp):'<span style="color:#C77700">未填效期</span>'}</td>
+        <td style="padding:6px 16px 6px 0;text-align:center">${x.count}</td>
+        <td style="padding:6px 16px 6px 0;color:#666;line-height:1.6">${Object.entries(x.locs).map(([l,c])=>`${frEsc(l)}${c>1?` ×${c}`:''}`).join('<br>')}</td>
+        <td style="padding:6px 0"><select class="inp" style="width:58px;font-size:13px;padding:1px 4px;height:26px" onchange="frPackGroupBroken('${frEsc(x.exp)}',this.value)"><option${x.broken!=='是'?' selected':''}>否</option><option${x.broken==='是'?' selected':''}>是</option></select></td></tr>`).join('')}</tbody></table>`
       : '<div style="font-size:13px;color:#bbb">還沒有冷凍片，在下面各層按「＋ 冷凍片」填效期</div>'}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
       <input class="inp" style="flex:1;min-width:180px;font-size:14px" placeholder="破裂時間" value="${frEsc(frMonth.breakTime)}" onchange="frMonth.breakTime=this.value;frSaveMonthSoon()">
@@ -4445,7 +4459,7 @@ async function frExportMonth(){
     R.push(frRow(3, [xStr('C3',60,`${frCfg.hospital||''} 醫院、診所 `), xEmpty('D3',60), xEmpty('E3',60), xNum('F3',19,roc), xStr('G3',1,'年'), xNum('H3',19,mm), xStr('I3',5,'月冷凍片、溫度監視卡月報表'), xEmpty('J3',3), xEmpty('K3',3)], ' ht="30" customHeight="1"'));
     R.push(`<row r="4" ht="8.25" customHeight="1" thickBot="1"/>`);
     R.push(frRow(5, [xEmpty('B5',21), xStr('C5',9,'冷凍片有效期限'), xStr('D5',42,'是否破裂'), xStr('E5',51,'冷凍片有效期限'), xEmpty('F5',51), xEmpty('G5',51), xStr('H5',51,'是否破裂'), xEmpty('I5',51), xStr('J5',42,'冷凍片有效期限'), xStr('K5',10,'是否破裂')], ' ht="27" customHeight="1"'));
-    const P = frPackList(), ps = (ref,s,v)=> v ? xStr(ref,s,v) : xEmpty(ref,s);
+    const P = frPackGroups().filter(x=>x.exp).map(x=>({ exp: `${x.exp} ×${x.count}`, broken: x.broken })), ps = (ref,s,v)=> v ? xStr(ref,s,v) : xEmpty(ref,s);
     for(let k=0;k<3;k++){
       const r = 6+k, a = P[k]||{}, b = P[3+k]||{}, c = P[6+k]||{};
       R.push(frRow(r, [ps('C'+r, k===0?14:37, a.exp), ps('D'+r,38, a.exp?a.broken:''), ps('E'+r,53,b.exp), xEmpty('F'+r,54), xEmpty('G'+r,55), ps('H'+r,56, b.exp?b.broken:''), xEmpty('I'+r,57), ps('J'+r,39,c.exp), ps('K'+r,16, c.exp?c.broken:'')], ' ht="27" customHeight="1"'));
