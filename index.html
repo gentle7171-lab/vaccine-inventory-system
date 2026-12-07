@@ -1107,7 +1107,19 @@ input[type=number]{-moz-appearance:textfield}
           <div id="hissetup-panel-body" style="margin-top:10px"></div>
         </div>
 
-        <div id="tallychk-panel" style="display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
+        <div id="lotuse-panel" style="display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
+          <div style="font-size:15px;font-weight:600;color:#1B3A6B">💉 待確認的耗用批號 <span id="lotuse-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
+          <div style="font-size:12px;color:#999;margin-top:4px">最近 14 天：院區打了「燈號沒開」或「上次盤點是 0」的批號。</div>
+          <div id="lotuse-panel-body" style="margin-top:10px"></div>
+        </div>
+
+        <div id="crecon-panel" style="display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
+          <div style="font-size:15px;font-weight:600;color:#1B3A6B">🏥 院區對帳 <span id="crecon-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
+          <div style="font-size:12px;color:#999;margin-top:4px">斗六、虎尾各自：前一次盤點 − 中間這個院區打掉的，跟這次盤點比。</div>
+          <div id="crecon-panel-body" style="margin-top:10px"></div>
+        </div>
+
+        <div id="tallychk-panel" style="""display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
           <div style="font-size:15px;font-weight:600;color:#1B3A6B">🔍 盤點對不上 <span id="tallychk-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
           <div style="font-size:12px;color:#999;margin-top:4px" id="tallychk-sub"></div>
           <div id="tallychk-panel-body" style="margin-top:10px"></div>
@@ -1662,7 +1674,7 @@ input[type=number]{-moz-appearance:textfield}
     <div class="fg"><label>品項</label><select id="fri-code" class="inp" onchange="frItemPicked()"></select></div>
     <div class="fg"><label>報表顯示名稱</label><input id="fri-label" class="inp" placeholder="例：HAB(幼兒)、PCV20(成人)"></div>
     <div style="display:flex;gap:10px">
-      <div class="fg" style="flex:1"><label>溫度監視卡效期</label><input id="fri-exp" class="inp" placeholder="例：116.9.9"></div>
+      <div class="fg" style="flex:1"><label>溫度監視卡效期 <span style="font-size:11px;color:#999">（存在目前月份）</span></label><input id="fri-exp" class="inp" placeholder="例：116.9.9"></div>
       <div class="fg" style="flex:1"><label>監視卡號碼</label><input id="fri-no" class="inp" placeholder="例：5252"></div>
     </div>
     <div class="fg"><label>放在</label><select id="fri-layer" class="inp" style="width:120px"></select></div>
@@ -3534,7 +3546,7 @@ async function renderHisSetupPanel(){
 }
 
 // 主檔維護分頁上的紅色數字提醒：有新批號還沒去院內系統設定時，不用特地點進提醒中心才看得到
-let masterBadgeHis = 0, masterBadgeLab = 0, masterBadgeManual = 0, masterBadgeStaff = 0, masterBadgeLotEmpty = 0, masterBadgeMrMis = 0, masterBadgeTally = 0;
+let masterBadgeHis = 0, masterBadgeLab = 0, masterBadgeManual = 0, masterBadgeStaff = 0, masterBadgeLotEmpty = 0, masterBadgeMrMis = 0, masterBadgeTally = 0, masterBadgeLotUse = 0, masterBadgeRecon = 0;
 async function refreshMasterTabBadge(count, labCount, manualCount, staffCount){
   const badgeEl = document.getElementById('tab-badge-master');
   if(!badgeEl) return;
@@ -3554,6 +3566,8 @@ async function refreshMasterTabBadge(count, labCount, manualCount, staffCount){
     try{ masterBadgeLotEmpty = (await fetchLotEmptyPending()).length; }catch(e){ masterBadgeLotEmpty = 0; }
     try{ masterBadgeMrMis = (me && me.role==='admin') ? (await fetchMrMismatch()).length : 0; }catch(e){ masterBadgeMrMis = 0; }
     try{ masterBadgeTally = (me && me.role==='admin') ? (await fetchTallyCheck()).badge : 0; }catch(e){ masterBadgeTally = 0; }
+    try{ masterBadgeLotUse = (me && me.role==='admin') ? (await fetchLotUsagePending()).length : 0; }catch(e){ masterBadgeLotUse = 0; }
+    try{ masterBadgeRecon = (me && me.role==='admin') ? (await fetchCampusRecon()).list.length : 0; }catch(e){ masterBadgeRecon = 0; }
   }
   if(count===undefined){
     const { data: lots } = await sb.from('lot_details').select('drug_code8,campus,lot_no,status,his_setup');
@@ -3569,11 +3583,13 @@ async function refreshMasterTabBadge(count, labCount, manualCount, staffCount){
     count = Object.values(groups).filter(done=>!done).length;
   }
   masterBadgeHis = count;
-  const total = masterBadgeHis + masterBadgeLab + masterBadgeManual + masterBadgeStaff + masterBadgeLotEmpty + masterBadgeMrMis + masterBadgeTally;
+  const total = masterBadgeHis + masterBadgeLab + masterBadgeManual + masterBadgeStaff + masterBadgeLotEmpty + masterBadgeMrMis + masterBadgeTally + masterBadgeLotUse + masterBadgeRecon;
   const parts = [];
   if(masterBadgeHis) parts.push(`🆕 待設定批號（院內系統）<b>${masterBadgeHis}</b> 筆：新批號還沒到院內系統設定，調劑端會選不到`);
   if(masterBadgeLab) parts.push(`🧾 待收檢驗單 <b>${masterBadgeLab}</b> 筆：有耗用但檢驗單還沒標記收齊`);
   if(masterBadgeStaff) parts.push(`🏥 員工院區待登記 <b>${masterBadgeStaff}</b> 筆：員工品項的斗六／虎尾還沒登記`);
+  if(masterBadgeRecon) parts.push(`🏥 院區對帳 <b>${masterBadgeRecon}</b> 筆：院區盤點跟耗用對不上`);
+  if(masterBadgeLotUse) parts.push(`💉 待確認的耗用批號 <b>${masterBadgeLotUse}</b> 筆：院區打了沒在用的批號`);
   if(masterBadgeTally) parts.push(`🔍 盤點對不上 <b>${masterBadgeTally}</b> 筆：盤點、NIIS、月報表數字不一樣`);
   if(masterBadgeMrMis) parts.push(`📊 月報表對不上 <b>${masterBadgeMrMis}</b> 筆：系統結存跟 NIIS 結存不一樣`);
   if(masterBadgeLotEmpty) parts.push(`📦 批號已用完待停用 <b>${masterBadgeLotEmpty}</b> 筆：三個院區燈號都關了，確認後停用`);
@@ -3622,12 +3638,23 @@ async function toggleLotHisSetup(lotId, current, code8){
 }
 
 /* ══════════════ 月報表對不上：這個月＋還沒存結存的上個月，系統結存（算到 NIIS 結存那天）≠ NIIS 結存 ══════════════ */
+// 提醒中心用的月報表計算結果快取：同一分鐘內、同樣條件只算一次（同時呼叫也共用同一次）
+const mrSilentCache = {};
+function mrSilentCached(opts){
+  const k = opts.ym+'|'+JSON.stringify(opts.asOf||'');
+  const c = mrSilentCache[k];
+  if(c && Date.now()-c.t < 60000) return c.p;
+  const p = renderMonthlyReport({ ...opts, silent:true }).then(r=>r||[]).catch(e=>{ delete mrSilentCache[k]; throw e; });
+  mrSilentCache[k] = { t: Date.now(), p };
+  return p;
+}
+function mrSilentClear(){ Object.keys(mrSilentCache).forEach(k=>delete mrSilentCache[k]); }
 let mrMisCache = null, mrMisAt = 0;
 async function fetchMrMismatch(force){
   if(!force && mrMisCache && Date.now()-mrMisAt < 60000) return mrMisCache;
   const cur = todayStr().slice(0,7), prev = shiftYm(cur, -1), out = [];
   for(const ym of [prev, cur]){
-    const rows = await renderMonthlyReport({ ym, silent:true }) || [];
+    const rows = await mrSilentCached({ ym });
     rows.forEach(r=>{ if(r.niisMismatch && !(ym===prev && r.saved)) out.push({ ym, ...r }); });
   }
   mrMisCache = out; mrMisAt = Date.now();
@@ -3686,10 +3713,15 @@ async function fetchTallyCheck(force){
   const allDates = [...new Set((tr||[]).map(t=>t.tally_date))].filter(d=>d>=shiftDate(from,-7)).sort().reverse();
   // 可比的日子：盤齊、而且那天的耗用已經上傳（耗用隔天才上傳，當天盤完先不比）
   const okDays = c8 => allDates.filter(d => d>=from && fullOn(c8, d) && uploadedFor(c8).has(d));
-  const rptCache = {};
-  const rptOn = async d => rptCache[d] || (rptCache[d] = (await renderMonthlyReport({ ym: d.slice(0,7), silent:true, asOf:d })) || []);
-  const cur = await renderMonthlyReport({ ym: today.slice(0,7), silent:true }) || [];
+  const cur = await mrSilentCached({ ym: today.slice(0,7) });
   const reportCodes = new Set(cur.map(r=>r.code8)), nameOf = {};
+  // 先把每個品項要比的日子（最近一天＋前一天）收齊，同一個月份只算一次月報表
+  const need = new Set();
+  [...reportCodes].forEach(c8=>{ if(usual[c8]) okDays(c8).slice(0,2).forEach(d=>need.add(d)); });
+  const byYm = {}; [...need].forEach(d=>{ (byYm[d.slice(0,7)] = byYm[d.slice(0,7)] || []).push(d); });
+  const rptYm = {};
+  await Promise.all(Object.keys(byYm).map(async ym=>{ rptYm[ym] = await mrSilentCached({ ym, asOf: byYm[ym].sort() }); }));
+  const rptOn = async d => (rptYm[d.slice(0,7)] || []).map(r=>({ ...r, ...((r.atDays||{})[d] || { sysAtDay:null, niisAtDay:null, niisStale:false }) }));
   cur.forEach(r=>{ nameOf[r.code8] = r.name; });
   const md = d => `${+d.slice(5,7)}/${+d.slice(8,10)}`;
   // 某品項某天，每個批號的三個數字；只回傳對不上的批號
@@ -3895,11 +3927,19 @@ async function frLoadMonth(){
   if(!frMonth){
     // 新的月份：冷凍片沿用上個月，變色情況留空（顯示上月數值當參考）
     const prev = await frGet('fridge_month_'+shiftYm(ym,-1), null);
-    frMonth = { color:{}, packs: prev ? JSON.parse(JSON.stringify(prev.packs||[])) : [], breakTime:'', breakReason:'', _prevColor: prev ? prev.color||{} : {} };
-  } else frMonth._prevColor = (await frGet('fridge_month_'+shiftYm(ym,-1), {})).color || {};
+    // 監視卡效期／號碼按月份存：新月份沿用上個月的
+    frMonth = { color:{}, packs: prev ? JSON.parse(JSON.stringify(prev.packs||[])) : [], cards: prev && prev.cards ? JSON.parse(JSON.stringify(prev.cards)) : frCardsFromCfg(), breakTime:'', breakReason:'', _prevColor: prev ? prev.color||{} : {} };
+  } else {
+    frMonth._prevColor = (await frGet('fridge_month_'+shiftYm(ym,-1), {})).color || {};
+    if(!frMonth.cards){ frMonth.cards = frCardsFromCfg(); const { _prevColor, ...d } = frMonth; await frSet('fridge_month_'+ym, d); } // 舊月份第一次打開：把當時的監視卡資料固定下來
+  }
+  frMonth.cards = frMonth.cards || {};
   while(frMonth.packs.length < 9) frMonth.packs.push({ exp:'', broken:'否' });
   renderFridge();
 }
+// 監視卡：每個月份各自保存；沒有該月資料時用冰箱設定裡最新的
+function frCardsFromCfg(){ const c = {}; (frCfg.fridges||[]).forEach(f=>(f.items||[]).forEach(it=>{ if(it.cardExp||it.cardNo) c[it.id] = { exp: it.cardExp||'', no: it.cardNo||'' }; })); return c; }
+function frCard(it){ const c = frMonth && frMonth.cards && frMonth.cards[it.id]; return c ? c : { exp: it.cardExp||'', no: it.cardNo||'' }; }
 function frSaveMonthSoon(){ clearTimeout(frMonthTimer); frMonthTimer = setTimeout(()=>{ const ym = document.getElementById('fr-month').value; const { _prevColor, ...d } = frMonth; frSet('fridge_month_'+ym, d); }, 600); }
 async function frSaveHosp(v){ frCfg.hospital = v.trim(); await frSaveCfg(); }
 
@@ -3968,7 +4008,7 @@ function renderFridge(){
           const live = !!frCfg.live[it.code8], col = frMonth.color[it.id]||'', prev = frMonth._prevColor[it.id]||'';
           return `<div draggable="true" ondragstart="frDrag={fid:'${f.id}',id:'${it.id}'}" ondragover="event.preventDefault();event.stopPropagation();this.style.boxShadow='-3px 0 0 #1B3A6B'" ondragleave="this.style.boxShadow=''" ondrop="this.style.boxShadow='';frDropItem(event,'${f.id}','${it.id}')" title="拖曳可換層或調整順序" style="border:1px solid ${live?'#0E7C86':'#d5d9e2'};border-radius:8px;padding:6px 8px;background:#fff;min-width:150px;cursor:grab">
             <div style="display:flex;justify-content:space-between;gap:6px"><span style="font-weight:600;cursor:pointer" onclick="frEditItem('${f.id}','${it.id}')">${frEsc(it.label)}</span>${live?'<span style="font-size:11px;color:#0E7C86">活性減毒</span>':''}</div>
-            <div style="font-size:12px;color:#666">監視卡 ${frEsc(it.cardExp)||'—'}${it.cardNo?`（${frEsc(it.cardNo)}）`:''}</div>
+            <div style="font-size:12px;color:#666">監視卡 ${frEsc(frCard(it).exp)||'—'}${frCard(it).no?`（${frEsc(frCard(it).no)}）`:''}</div>
             <input list="fr-color-list" class="inp" style="margin-top:4px;width:100%;box-sizing:border-box;font-size:13px;padding:3px 6px" placeholder="變色${prev?'（上月 '+frEsc(prev)+'）':''}" value="${frEsc(col)}" onchange="frMonth.color['${it.id}']=this.value.trim();frSaveMonthSoon()">
           </div>`; }).join('')}
           <button class="btn btn-sm" style="font-size:12px;align-self:center" onclick="frEditItem('${f.id}',null,${n})">＋</button></div>
@@ -3979,6 +4019,7 @@ function renderFridge(){
         <span style="font-size:16px;font-weight:600;color:#1B3A6B;flex:1">🧊 ${frEsc(f.name)} <span style="font-size:12px;font-weight:400;color:#888">報表標示：${frEsc(f.reportLabel||f.name)}・${f.layers} 層${map?`・溫流 ${frEsc(map.start)}～${frEsc(map.end)}`:''}</span></span>
         <button class="btn btn-sm" onclick="frPrint('${f.id}')">🖨 列印標示</button>
         <button class="btn btn-sm" onclick="frOpenMap('${f.id}')">🌡 溫流圖</button>
+        <button class="btn btn-sm" onclick="frOpenEquipCard('${f.id}')">📋 設備資料卡</button>
         <button class="btn btn-sm" onclick="frEditFridge('${f.id}')">✏️ 設定</button>
       </div>
       ${w.length?`<div style="padding:8px 14px;border-bottom:1px solid #eee">${w.map(x=>`<div style="font-size:13px;margin:2px 0;color:${x.lv==='bad'?'#A32D2D':x.lv==='warn'?'#C77700':'#666'}">${x.lv==='info'?'ⓘ':'⚠'} ${frEsc(x.t)}</div>`).join('')}</div>`:''}
@@ -4087,14 +4128,149 @@ async function frDeleteFridge(){
   frCfg.fridges = frCfg.fridges.filter(x=>x!==f); closeModal('modal-fr-fridge'); renderFridge(); await frSaveCfg();
 }
 
+
+/* ══════════════ 冷運冷藏設備基本資料卡＋疫苗平面配置圖（每台冰箱一份，存在 app_settings：fridge_card_<id>）══════════════
+   匯出用使用者提供的 Word 範本（FR_CARD_TPL），把資料填進表格對應的格子 */
+const FR_CARD_TPL = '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';
+const FR_ACC = [ ['logger','持續記錄器'], ['display','溫度顯示器'], ['alarm','高低溫度異常警報器'] ];
+let frEq = null, frEqFid = null;
+async function frOpenEquipCard(fid){
+  const f = frCfg.fridges.find(x=>x.id===fid); if(!f) return;
+  frEqFid = fid;
+  frEq = await frGet('fridge_card_'+fid, null) || {};
+  frEq.unit = frEq.unit ?? `臺大醫院雲林分院-${f.reportLabel||f.name}`;
+  frEq.keeper = frEq.keeper ?? ((me && me.name) || '');
+  frEq.acc = frEq.acc || {}; frEq.layout = frEq.layout || {}; frEq.side = frEq.side || {}; frEq.packs = frEq.packs || {};
+  // 沒選過左右的品項：同一層依順序輪流放左、右
+  for(let n=1;n<=5;n++){ f.items.filter(it=>it.layer===n).forEach((it,k)=>{ if(!frEq.side[it.id]) frEq.side[it.id] = k%2===0 ? 'L' : 'R'; }); }
+  frRenderEquip();
+}
+function frEqV(path){ return path.split('.').reduce((o,k)=>o&&o[k], frEq) ?? ''; }
+function frEqSet(path, v){ const ks = path.split('.'); let o = frEq; ks.slice(0,-1).forEach(k=>{ o[k] = o[k] || {}; o = o[k]; }); o[ks.at(-1)] = v; }
+function frRenderEquip(){
+  const f = frCfg.fridges.find(x=>x.id===frEqFid);
+  let ov = document.getElementById('fr-eq-ov');
+  if(!ov){ ov = document.createElement('div'); ov.id = 'fr-eq-ov'; ov.style.cssText = 'position:fixed;inset:0;background:rgba(20,30,50,0.45);z-index:10000;overflow:auto;padding:20px 12px'; document.body.appendChild(ov); }
+  const inp = (path, ph, w) => `<input class="inp" style="width:${w||'100%'};box-sizing:border-box;font-size:14px" placeholder="${ph||''}" value="${frEsc(frEqV(path))}" onchange="frEqSet('${path}',this.value.trim())">`;
+  const chk = (path, label) => `<label style="white-space:nowrap"><input type="checkbox" ${frEqV(path)?'checked':''} onchange="frEqSet('${path}',this.checked)"> ${label}</label>`;
+  const radio = (path, val, label) => `<label style="white-space:nowrap;margin-right:8px"><input type="radio" name="${path}" ${frEqV(path)===val?'checked':''} onchange="frEqSet('${path}','${val}')"> ${label}</label>`;
+  const row = (lab, html) => `<div style="display:grid;grid-template-columns:110px 1fr;gap:8px;align-items:center;margin-bottom:8px"><span style="color:#666;font-size:14px">${lab}</span><div>${html}</div></div>`;
+  const accRows = FR_ACC.map(([k,lab])=>`<div style="padding:6px 0;border-top:1px dashed #eee">${chk('acc.'+k+'.on', lab)}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${inp('acc.'+k+'.buy','採購日期（年月日）','150px')}${inp('acc.'+k+'.cal','最近一次校正時間','150px')}</div></div>`).join('');
+  const layers = [1,2,3,4,5].map(n=>{
+    const its = f.items.filter(it=>it.layer===n);
+    const side = sd => its.filter(it=>frEq.side[it.id]===sd).map(it=>`<div style="display:flex;gap:6px;align-items:center;margin:3px 0">
+        <span style="flex:1;font-size:14px">${frEsc(it.label)}${frCard(it).exp?'<span style="font-size:11px;color:#0E7C86;margin-left:4px">監視卡</span>':''}</span>
+        <input class="inp" type="number" min="0" style="width:56px;font-size:13px;padding:2px 4px" title="冷凍監視片片數" placeholder="片" value="${frEsc(frEq.packs[it.id]??'')}" onchange="frEq.packs['${it.id}']=this.value===''?'':Number(this.value)">
+        <button class="btn btn-sm" style="font-size:12px;padding:1px 8px" title="換到另一邊" onclick="frEq.side['${it.id}']='${sd==='L'?'R':'L'}';frRenderEquip()">${sd==='L'?'→':'←'}</button></div>`).join('') || '<div style="color:#bbb;font-size:13px">（空）</div>';
+    return `<tr><td style="padding:8px;color:#666;white-space:nowrap;vertical-align:top">第${'一二三四五'[n-1]}層${n>f.layers?'<div style="font-size:11px;color:#bbb">冰箱沒有這層</div>':''}</td>
+      <td style="padding:8px;vertical-align:top;min-width:180px">${side('L')}</td>
+      <td style="padding:8px;text-align:center;vertical-align:top"><label style="font-size:13px;white-space:nowrap"><input type="checkbox" ${frEq.layout[n]&&frEq.layout[n].thermo?'checked':''} onchange="frEqSet('layout.${n}.thermo',this.checked)"> 溫度計</label></td>
+      <td style="padding:8px;vertical-align:top;min-width:180px">${side('R')}</td>
+      <td style="padding:8px;vertical-align:top">${inp('layout.'+n+'.note','Datalog／保全感應器','140px')}</td></tr>`;
+  }).join('');
+  ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:1100px;margin:0 auto;overflow:hidden">
+    <div style="background:#1B3A6B;color:#fff;padding:12px 18px;display:flex;justify-content:space-between;align-items:center">
+      <span style="font-size:16px;font-weight:600">📋 ${frEsc(f.name)}　設備資料卡</span>
+      <span><button class="btn btn-sm" style="background:#fff" onclick="frExportEquip()">📥 匯出 Word</button> <button class="btn btn-sm" style="background:#fff" onclick="frCloseEquip()">儲存並關閉</button></span></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px;padding:16px 18px">
+      <div>
+        <div style="font-weight:600;color:#1B3A6B;margin-bottom:8px">① 基本資料</div>
+        ${row('使用單位名稱', inp('unit'))}
+        ${row('保管人', inp('keeper'))}
+        ${row('購置日期', `<div style="display:flex;gap:6px">${inp('buyDate','年月日','150px')}<span style="color:#666;font-size:14px;align-self:center">使用年限</span>${inp('years','','90px')}</div>`)}
+        ${row('類別', radio('kind','fridge','冰箱')+radio('kind','cabinet','冷藏櫃')+'　'+radio('doors','2','2門')+radio('doors','3','3門'))}
+        ${row('廠牌／型號', `<div style="display:flex;gap:6px">${inp('brand','廠牌')}${inp('model','型號')}</div>`)}
+        ${row('外部尺寸（公分）', `<div style="display:flex;gap:6px">${inp('sizeL','長')}${inp('sizeW','寬')}${inp('sizeH','高')}</div>`)}
+        ${row('內部容積（公升）', inp('volume','','120px'))}
+        ${row('平常溫度範圍', `<div style="display:flex;gap:6px;align-items:center">${inp('tmin','2','70px')} ℃ ～ ${inp('tmax','8','70px')} ℃</div>`)}
+        <div style="font-weight:600;color:#1B3A6B;margin:14px 0 4px">② 附屬配件</div>
+        ${accRows}
+        <div style="padding:6px 0;border-top:1px dashed #eee">${chk('acc.security.on','保全系統感應器')}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;align-items:center"><span style="font-size:13px;color:#666">警戒 高溫</span>${inp('acc.security.high','℃','70px')}<span style="font-size:13px;color:#666">低溫</span>${inp('acc.security.low','℃','70px')}${inp('acc.security.cal','最近一次校正時間','150px')}</div></div>
+        ${[['ups','不斷電系統'],['gen','自動發電機']].map(([k,lab])=>`<div style="padding:6px 0;border-top:1px dashed #eee;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${chk('acc.'+k+'.on',lab)}<span style="font-size:13px;color:#666">測試間隔</span>${inp('acc.'+k+'.week','週','70px')}<span style="font-size:13px">週</span>${inp('acc.'+k+'.month','月','70px')}<span style="font-size:13px">月</span></div>`).join('')}
+      </div>
+      <div>
+        <div style="font-weight:600;color:#1B3A6B;margin-bottom:4px">③ 疫苗平面配置圖</div>
+        <div style="font-size:12px;color:#999;margin-bottom:6px">疫苗照冰箱配置圖帶入（改位置請到配置圖拖曳）。用 →／← 換左右邊；數字框填冷凍監視片片數；有設定監視卡效期的會自動打勾。</div>
+        <div class="tbl-wrap" data-noexport><table data-nosort style="font-size:14px"><thead><tr><th></th><th>左</th><th class="c">高低溫度計</th><th>右</th><th>最右欄</th></tr></thead><tbody>${layers}</tbody></table></div>
+        ${f.layers>5?`<div style="font-size:12px;color:#A32D2D;margin-top:6px">這台冰箱有 ${f.layers} 層，範本只有 5 層，第 6 層以後不會印出。</div>`:''}
+      </div></div></div>`;
+}
+async function frSaveEquip(){ return frSet('fridge_card_'+frEqFid, frEq); }
+async function frCloseEquip(){ if(await frSaveEquip()){ const ov = document.getElementById('fr-eq-ov'); if(ov) ov.remove(); appToast('已儲存設備資料卡'); } }
+async function frExportEquip(){
+  await frSaveEquip();
+  const f = frCfg.fridges.find(x=>x.id===frEqFid), e = frEq;
+  const zip = await JSZip.loadAsync(FR_CARD_TPL, { base64:true });
+  const xml = await zip.file('word/document.xml').async('string');
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const kids = (el, name) => [...el.childNodes].filter(n=>n.namespaceURI===W && n.localName===name);
+  const tbls = [...doc.getElementsByTagNameNS(W,'tbl')];
+  const cell = (t, r, c) => kids(kids(tbls[t],'tr')[r], 'tc')[c];
+  // 把格子裡第 pi 段的文字換掉（保留第一個字的格式）
+  const setP = (tc, pi, text) => {
+    const p = kids(tc,'p')[pi]; if(!p) return;
+    const ts = [...p.getElementsByTagNameNS(W,'t')];
+    if(ts.length){ ts[0].textContent = text; ts[0].setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve'); ts.slice(1).forEach(t=>t.textContent=''); }
+    else { const r = doc.createElementNS(W,'w:r'), t = doc.createElementNS(W,'w:t'); t.setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve'); t.textContent = text; r.appendChild(t); p.appendChild(r); }
+  };
+  const getP = (tc, pi) => { const p = kids(tc,'p')[pi]; return p ? [...p.getElementsByTagNameNS(W,'t')].map(t=>t.textContent).join('') : ''; };
+  const box = on => on ? '■' : '□';
+  const fill = (t, r, c, v) => { if(v!=='' && v!=null) setP(cell(t,r,c), 0, String(v)); };
+  // 第 1 張表：基本資料卡
+  fill(0,1,1, e.unit); fill(0,2,1, e.keeper); fill(0,3,1, e.buyDate); fill(0,3,3, e.years);
+  setP(cell(0,5,2), 0, e.kind==='fridge' ? `${box(e.doors==='2')}2門  ${box(e.doors==='3')}3門` : '□2門  □3門');
+  setP(cell(0,5,4), 0, e.kind==='cabinet' ? `${box(e.doors==='2')}2門  ${box(e.doors==='3')}3門` : '□2門  □3門');
+  fill(0,6,2, e.brand); fill(0,6,4, e.model);
+  if(e.sizeL) setP(cell(0,7,2),0,`${e.sizeL} 公分`); if(e.sizeW) setP(cell(0,7,4),0,`${e.sizeW} 公分`); if(e.sizeH) setP(cell(0,7,6),0,`${e.sizeH} 公分`);
+  if(e.volume) setP(cell(0,8,1),0,`${e.volume} 公升`);
+  if(e.tmin || e.tmax) setP(cell(0,9,1),0,` ( ${e.tmin||'  '} ) ℃～ ( ${e.tmax||'  '} )℃`);
+  const acc = e.acc || {};
+  [['logger',10],['display',12],['alarm',14]].forEach(([k,r])=>{
+    const a = acc[k] || {};
+    setP(cell(0,r,1),0, box(a.on) + getP(cell(0,r,1),0).replace(/^[□■]/,''));
+    fill(0,r+1,2, a.buy); fill(0,r+1,4, a.cal);
+  });
+  const sc = acc.security || {};
+  setP(cell(0,16,1),0, box(sc.on) + getP(cell(0,16,1),0).replace(/^[□■]/,''));
+  if(sc.high) setP(cell(0,17,3),0,`( ${sc.high} )℃`); if(sc.low) setP(cell(0,17,5),0,`( ${sc.low} )℃`); fill(0,18,2, sc.cal);
+  [['ups',19],['gen',20]].forEach(([k,r])=>{
+    const a = acc[k] || {};
+    setP(cell(0,r,1),0, box(a.on) + getP(cell(0,r,1),0).replace(/^[□■]/,''));
+    if(a.week) setP(cell(0,r,3),0,`${a.week} 週`); if(a.month) setP(cell(0,r,4),0,`${a.month} 月`);
+  });
+  // 第 2 張表：疫苗平面配置圖（固定 5 層）
+  for(let n=1;n<=5;n++){
+    const r = (n-1)*2, its = f.items.filter(it=>it.layer===n), lay = (e.layout||{})[n] || {};
+    [['L',1],['R',3]].forEach(([sd,c])=>{
+      const g = its.filter(it=>e.side[it.id]===sd);
+      setP(cell(1,r,c),0, '疫苗名稱：' + g.map(it=>it.label).join('、'));
+      const hasCard = g.some(it=>frCard(it).exp), pk = g.reduce((a,it)=>a+(Number(e.packs[it.id])||0),0);
+      setP(cell(1,r+1,c),0, `溫度監視卡  ${box(hasCard)}`);
+      setP(cell(1,r+1,c),1, `冷凍監視片  ${box(pk>0)}  ${pk>0?pk:'    '}  片`);
+    });
+    const th = cell(1,r,2), thPs = kids(th,'p');
+    // 高低溫度計格子是直書，□ 在最後一段
+    for(let i=thPs.length-1;i>=0;i--){ const tx = getP(th,i); if(/[□■]/.test(tx)){ setP(th,i, tx.replace(/[□■]/, box(lay.thermo))); break; } }
+    if(lay.note) setP(cell(1,r,4),0, lay.note);
+  }
+  zip.file('word/document.xml', new XMLSerializer().serializeToString(doc));
+  const blob = await zip.generateAsync({ type:'blob', compression:'DEFLATE', mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `${todayStr().replace(/-/g,'')}_${f.name}_冷運冷藏設備基本資料卡.docx`; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+}
+
 // 疫苗卡片
 function frEditItem(fid, id, layer){
   const f = frCfg.fridges.find(x=>x.id===fid), it = id ? f.items.find(x=>x.id===id) : null;
   const d = document.getElementById('modal-fr-item'); d.dataset.fid = fid; d.dataset.id = id || '';
   document.getElementById('fri-code').innerHTML = '<option value="">選擇品項...</option>' + frItems.map(v=>`<option value="${v.drug_code8}"${it&&it.code8===v.drug_code8?' selected':''}>${frEsc(v.tally_name)}（${v.drug_code8}）</option>`).join('');
   document.getElementById('fri-label').value = it ? it.label : '';
-  document.getElementById('fri-exp').value = it ? (it.cardExp||'') : '';
-  document.getElementById('fri-no').value = it ? (it.cardNo||'') : '';
+  document.getElementById('fri-exp').value = it ? (frCard(it).exp||'') : '';
+  document.getElementById('fri-no').value = it ? (frCard(it).no||'') : '';
   document.getElementById('fri-layer').innerHTML = Array.from({length:f.layers},(_,i)=>`<option value="${i+1}"${(it?it.layer:layer)===i+1?' selected':''}>第${i+1}層</option>`).join('');
   document.getElementById('fri-live').checked = it ? !!frCfg.live[it.code8] : false;
   document.getElementById('fri-del').style.display = it ? '' : 'none';
@@ -4110,8 +4286,12 @@ async function frSaveItem(){
   const code8 = document.getElementById('fri-code').value; if(!code8){ alert('請選擇品項'); return; }
   const v = { code8, label: document.getElementById('fri-label').value.trim() || code8, cardExp: document.getElementById('fri-exp').value.trim(), cardNo: document.getElementById('fri-no').value.trim(), layer: +document.getElementById('fri-layer').value };
   if(document.getElementById('fri-live').checked) frCfg.live[code8] = true; else delete frCfg.live[code8];
-  if(d.dataset.id) Object.assign(f.items.find(x=>x.id===d.dataset.id), v); else f.items.push({ id: frId(), ...v });
-  closeModal('modal-fr-item'); renderFridge(); await frSaveCfg();
+  let itemId = d.dataset.id;
+  if(itemId) Object.assign(f.items.find(x=>x.id===itemId), v); else { itemId = frId(); f.items.push({ id: itemId, ...v }); }
+  // 監視卡存到「目前選的月份」；冰箱設定裡的值當作之後新月份的預設
+  frMonth.cards = frMonth.cards || {}; frMonth.cards[itemId] = { exp: v.cardExp, no: v.cardNo };
+  const ym = document.getElementById('fr-month').value; const { _prevColor, ...md } = frMonth;
+  closeModal('modal-fr-item'); renderFridge(); await frSaveCfg(); await frSet('fridge_month_'+ym, md);
 }
 async function frDeleteItem(){
   const d = document.getElementById('modal-fr-item'), f = frCfg.fridges.find(x=>x.id===d.dataset.fid);
@@ -4218,7 +4398,7 @@ async function frExportMonth(){
         const first = k===0, last = k===its.length-1;
         const bS = first ? (fi===0?31:25) : last ? (lastF?45:27) : 26;
         const bCell = lab[k] ? xStr('B'+r,bS,lab[k]) : xEmpty('B'+r,bS);
-        const card = it.cardExp ? `${it.cardExp}${it.cardNo?` (${it.cardNo})`:''}` : '';
+        const cd = frCard(it), card = cd.exp ? `${cd.exp}${cd.no?` (${cd.no})`:''}` : '';
         R.push(frRow(r, [bCell, xStr('C'+r, last&&!lastF?30:29, `冷藏第 ${it.layer} 層`), xStr('D'+r, last?23:41, it.label), card?xStr('E'+r,46,card):xEmpty('E'+r,46), ...['F','G','H','I'].map(c=>xEmpty(c+r,46)), (frMonth.color[it.id]?xStr('J'+r,46,frMonth.color[it.id]):xEmpty('J'+r,46)), xEmpty('K'+r,47)], ` ht="27.95" customHeight="1"${last?' thickBot="1"':''}`));
         M.push(`E${r}:I${r}`, `J${r}:K${r}`);
         r++;
@@ -4748,6 +4928,13 @@ async function renderRestockPanel(){
     return { ...v, effCode8, currentQty: rec ? rec.qty : null, uploadDate: rec ? rec.date : null };
   });
 
+  // 這個院區近 14 天的日均用量（依耗用報表的窗口；別名品項一起算）
+  const avgFrom = shiftDate(todayStr(), -14);
+  const { data: ucRows } = await fetchAllRows(()=>sb.from('usage_campus').select('upload_date,drug_code8,qty').eq('campus', C).gte('upload_date', avgFrom).order('upload_date'));
+  const { data: aliasRows } = await sb.from('vaccine_master').select('drug_code8,alias_of,doses_per_vial');
+  const aliasTo = {}, dpvOf = {}; (aliasRows||[]).forEach(a=>{ aliasTo[a.drug_code8] = a.alias_of || a.drug_code8; dpvOf[a.drug_code8] = Number(a.doses_per_vial)||1; });
+  const usedSum = {}; (ucRows||[]).forEach(u=>{ const k = aliasTo[u.drug_code8] || u.drug_code8; usedSum[k] = (usedSum[k]||0) + Number(u.qty||0) / (dpvOf[u.drug_code8]||1); });
+  rows.forEach(r=>{ const k = r.effCode8; r.avgDaily = usedSum[k] ? Math.round(usedSum[k]/14*10)/10 : 0; r.daysLeft = (r.currentQty!=null && r.avgDaily>0) ? Math.floor(r.currentQty / r.avgDaily) : null; });
   const needRestock = rows
     .filter(r => r.currentQty !== null && r.currentQty <= Number(r.dl_reorder_point))
     .sort((a,b)=> a.currentQty - b.currentQty);
@@ -4803,7 +4990,7 @@ async function renderRestockPanel(){
   let html = '';
   if(needRestock.length){
     html += `<div class="tbl-wrap"><table style="font-size:15px">
-      <thead><tr><th style="width:160px;font-size:14px">商品名</th><th style="width:110px;font-size:14px">藥品8碼</th><th class="c" style="width:90px;font-size:14px">${CN}目前庫存</th><th class="c" style="width:80px;font-size:14px">安全庫存</th><th class="c" style="width:80px;font-size:14px">回補目標</th><th class="c" style="width:90px;font-size:14px">建議撥補量</th><th style="width:280px;font-size:14px">藥庫批號分配建議（效期先出）</th><th style="width:100px;font-size:14px">報表日期</th></tr></thead>
+      <thead><tr><th style="width:160px;font-size:14px">商品名</th><th style="width:110px;font-size:14px">藥品8碼</th><th class="c" style="width:90px;font-size:14px">${CN}目前庫存</th><th class="c" style="width:80px;font-size:14px">安全庫存</th><th class="c" style="width:80px;font-size:14px">回補目標</th><th class="c" style="width:90px;font-size:14px">建議撥補量</th><th class="c" style="width:110px;font-size:14px">日均用量<div style="font-size:11px;font-weight:400;color:#999">近 14 天</div></th><th style="width:280px;font-size:14px">藥庫批號分配建議（效期先出）</th><th style="width:100px;font-size:14px">報表日期</th></tr></thead>
       <tbody>${needRestock.map(r=>{
         const gap = r.dl_par_level!=null ? Math.max(Number(r.dl_par_level) - r.currentQty, 0) : null;
         const suggest = gap!=null ? Math.ceil(gap / RESTOCK_UNIT) * RESTOCK_UNIT : null; // 以 5 為單位無條件進位
@@ -4829,6 +5016,7 @@ async function renderRestockPanel(){
           <td class="c" style="font-size:16px">${r.dl_reorder_point}</td>
           <td class="c" style="font-size:16px">${r.dl_par_level!=null?r.dl_par_level:'—'}</td>
           <td class="c" style="font-weight:600;color:#1B3A6B;font-size:17px">${suggest!=null?suggest:'（未設定回補目標）'}${gap!=null&&gap!==suggest?`<div style="font-size:11px;font-weight:400;color:#999">差 ${gap}</div>`:''}</td>
+          <td class="c" style="font-size:14px;line-height:1.6">${r.avgDaily>0 ? `${r.avgDaily}／天<div style="font-size:12px;color:${r.daysLeft!=null&&r.daysLeft<=3?'#A32D2D;font-weight:600':'#666'}">現在可撐 ${r.daysLeft} 天</div>${suggest>0?`<div style="font-size:12px;color:#666">補完可撐 ${Math.floor((r.currentQty+suggest)/r.avgDaily)} 天</div>`:''}` : '<span style="color:#bbb">近 14 天沒用</span>'}</td>
           <td>${fefoHtml}</td>
           <td style="font-size:14px;color:#999">${r.uploadDate||'—'}</td>
         </tr>`;
@@ -7020,6 +7208,7 @@ let usageGrouped = [];
 let usageDoseGrouped = [];
 let usageCampusGrouped = [];   // 依「窗口」分院區（A＝斗六、D＝虎尾），只有當日施打清單有這欄
 let usageHasWindow = false;
+let usageLotCampusGrouped = [];   // 批號×院區（依窗口）：date, drug_code8, lot_no, campus, qty
 let lastNiisList = [];
 let niisMirrorRows = [];
 let niisMirrorAllRows = [];
@@ -7051,6 +7240,7 @@ function switchMasterSub(tab){
   if(tab==='fridge') initFridgeTab();
   if(tab==='accounts'){ renderAccounts(); checkRosterDiff(); }
   if(tab==='reminders'){
+    mrSilentClear();
     renderHisSetupPanel();
     renderLabFormPanel();
     renderManualEditPanel();
@@ -7058,6 +7248,8 @@ function switchMasterSub(tab){
     renderLotEmptyPanel();
     renderMrMisPanel();
     renderTallyChkPanel();
+    renderLotUsagePanel();
+    renderCampusReconPanel();
     renderMultiLotPanel();
     renderRestockPanel();
   }
@@ -7222,6 +7414,7 @@ async function handleUsageFile(input){
   const map = {};          // key: date|code8|lot -> 彙總
   const doseMap = {};      // key: date|code8|lot|dose_no -> 彙總（只用於B肝報表第幾劑拆分，額外記錄、不影響上面map的耗用計算）
   const campusMap = {};    // key: date|code8|campus -> 劑數（依窗口）
+  const lotCampusMap = {}; // key: date|code8|lot|campus -> 劑數（依窗口）
   const dateCount = {};    // 每個日期幾筆原始列
   let unparsedCount = 0;
   let dateNotice = '';
@@ -7250,6 +7443,8 @@ async function handleUsageFile(input){
       if(camp){
         const ck = date+'|'+code8+'|'+camp;
         campusMap[ck] = (campusMap[ck]||0) + qty;
+        const lk = date+'|'+code8+'|'+lot+'|'+camp;
+        lotCampusMap[lk] = (lotCampusMap[lk]||0) + qty;
       }
     }
     if(idxDoseNo>=0){
@@ -7310,6 +7505,7 @@ async function handleUsageFile(input){
   usageDoseGrouped = Object.values(doseMap);
   usageHasWindow = idxWindow>=0;
   usageCampusGrouped = Object.entries(campusMap).map(([k,q])=>{ const [date,drug_code8,campus] = k.split('|'); return {date, drug_code8, campus, qty:q}; });
+  usageLotCampusGrouped = Object.entries(lotCampusMap).map(([k,q])=>{ const ps = k.split('|'); return { date:ps[0], drug_code8:ps[1], campus:ps.at(-1), lot_no:ps.slice(2,-1).join('|'), qty:q }; });
 
   document.getElementById('usage-raw-count').textContent = dataRows.length;
   document.getElementById('usage-grp-count').textContent = usageGrouped.length;
@@ -7526,6 +7722,13 @@ async function commitUsageUpload(){
     (aliasTargetRows||[]).forEach(v=>vmasterMap[v.drug_code8]=v);
   }
 
+  // 院區用的批號可疑（燈號沒開、或這個院區上次盤點這個批號是 0）→ 先列出來讓你決定
+  if(usageHasWindow){
+    try{
+      const sus = await findSuspiciousLotUsage(usageLotCampusGrouped.filter(c=>dates.includes(c.date)));
+      if(sus.length && !await showSuspiciousLotDialog(sus)) return;
+    }catch(e){ console.warn('批號檢查失敗', e); }
+  }
   const summary = dates.map(d=>`${d}：${byDate[d].length} 筆`).join('\n');
   const replaceNote = replacedInfo.length ? `\n\n以下日期這份檔案裡的品項原本已有資料，會用這次的數字取代：\n${replacedInfo.join('\n')}` : '';
   if(!conflicts.length){
@@ -7629,6 +7832,13 @@ async function commitUsageUpload(){
         let cInsErr = null;
         if(!cDelErr && cRows.length) ({ error: cInsErr } = await sb.from('usage_campus').upsert(cRows, { onConflict:'upload_date,drug_code8,campus' }));
         if(cDelErr || cInsErr) campusFailDates.push(`${date}（${(cDelErr||cInsErr).message}）`);
+        // 批號×院區
+        const { error: lDelErr } = await sb.from('usage_lot_campus').delete().eq('upload_date', date).in('drug_code8', codesToday);
+        const lRows = usageLotCampusGrouped.filter(c=>c.date===date && codesToday.includes(c.drug_code8))
+          .map(c=>({ upload_date:date, drug_code8:c.drug_code8, lot_no:c.lot_no, campus:c.campus, qty:c.qty, updated_by: me.emp_id }));
+        let lInsErr = null;
+        if(!lDelErr && lRows.length) ({ error: lInsErr } = await sb.from('usage_lot_campus').insert(lRows));
+        if(lDelErr || lInsErr) campusFailDates.push(`${date} 批號×院區（${(lDelErr||lInsErr).message}）`);
       }catch(e){ campusFailDates.push(`${date}（${e.message}）`); }
     }
   }
@@ -7655,8 +7865,172 @@ async function commitUsageUpload(){
   document.getElementById('usage-preview-wrap').style.display='none';
   usageGrouped = [];
   usageDoseGrouped = [];
-  usageCampusGrouped = []; usageHasWindow = false;
+  usageCampusGrouped = []; usageHasWindow = false; usageLotCampusGrouped = [];
   renderUploadHistory();
+}
+
+/* ══════════════ 院區批號檢查：院區打了「燈號沒開」或「上次盤點是 0」的批號 ══════════════
+   entries: [{date, drug_code8, lot_no, campus, qty}]，只看斗六、虎尾 */
+async function findSuspiciousLotUsage(entries){
+  entries = (entries||[]).filter(e=>e.campus==='dl' || e.campus==='hw');
+  if(!entries.length) return [];
+  const codes = [...new Set(entries.map(e=>e.drug_code8))];
+  const { data: vm } = await sb.from('vaccine_master').select('drug_code8,alias_of,tally_name');
+  const canon = {}, nameOf = {}; (vm||[]).forEach(v=>{ canon[v.drug_code8] = v.alias_of || v.drug_code8; nameOf[v.drug_code8] = v.tally_name; });
+  const cc = c => canon[c] || c;
+  const lotCodes = [...new Set(codes.map(cc))];
+  const minDate = entries.map(e=>e.date).sort()[0];
+  const [{ data: lots }, { data: tl }] = await Promise.all([
+    sb.from('lot_details').select('drug_code8,lot_no,used_dl,used_hw,status').in('drug_code8', lotCodes),
+    fetchAllRows(()=>sb.from('tally_lot_records').select('campus,drug_code8,lot_no,tally_date,qty').in('campus',['dl','hw']).gte('tally_date', shiftDate(minDate,-30)).order('tally_date'))
+  ]);
+  const light = {}; (lots||[]).forEach(l=>{ const k = cc(l.drug_code8)+'|'+l.lot_no; light[k] = light[k] || { dl:false, hw:false, active:false }; light[k].dl = light[k].dl || !!l.used_dl; light[k].hw = light[k].hw || !!l.used_hw; light[k].active = light[k].active || l.status==='active'; });
+  // 每個院區每個品項，每次盤點的各批號數量
+  const tl2 = {}; (tl||[]).forEach(t=>{ const k = t.campus+'|'+cc(t.drug_code8); ((tl2[k] = tl2[k] || {})[t.tally_date] = tl2[k][t.tally_date] || {})[t.lot_no] = ((tl2[k][t.tally_date]||{})[t.lot_no]||0) + Number(t.qty||0); });
+  const lab = c => c==='dl' ? '斗六' : '虎尾';
+  const md = d => `${+d.slice(5,7)}/${+d.slice(8,10)}`;
+  const out = [];
+  entries.forEach(e=>{
+    const c8 = cc(e.drug_code8), k = c8+'|'+e.lot_no, L = light[k];
+    const why = [];
+    if(!L) why.push('系統裡查不到這個批號');
+    else if(!L[e.campus]) why.push(`${lab(e.campus)}沒有在用這個批號（燈號沒開）`);
+    const byDate = tl2[e.campus+'|'+c8] || {};
+    const prevD = Object.keys(byDate).filter(d=>d<e.date).sort().at(-1);
+    if(prevD && !(byDate[prevD][e.lot_no] > 0)) why.push(`${lab(e.campus)}這個批號 ${md(prevD)} 盤點是 0`);
+    if(!why.length) return;
+    // 這個院區目前在用的批號（燈號有開的）
+    const using = Object.keys(light).filter(x=>x.startsWith(c8+'|') && light[x][e.campus] && light[x].active).map(x=>x.slice(c8.length+1)).filter(l=>l!==e.lot_no);
+    out.push({ ...e, name: nameOf[e.drug_code8] || e.drug_code8, why, using, key: [e.date, e.drug_code8, e.lot_no, e.campus].join('|') });
+  });
+  return out;
+}
+function showSuspiciousLotDialog(sus){
+  const md = d => `${+d.slice(5,7)}/${+d.slice(8,10)}`;
+  const html = `<div style="font-size:14px;line-height:1.8">${sus.map(x=>`<div style="border-bottom:1px solid #eee;padding:6px 0">
+      <div style="font-weight:600">${md(x.date)} ${x.campus==='dl'?'斗六':'虎尾'}　${frEscU(x.name)}　<span style="font-family:monospace">${frEscU(x.lot_no)}</span>　${x.qty}</div>
+      ${x.why.map(w=>`<div style="font-size:13px;color:#8A5A12">${w}</div>`).join('')}
+      <div style="font-size:13px;color:#666">${x.campus==='dl'?'斗六':'虎尾'}目前在用：${x.using.length ? x.using.map(frEscU).join('、') : '（沒有其他批號）'}</div></div>`).join('')}
+    <div style="font-size:12px;color:#999;margin-top:8px">可能是線上藥師沒改批號，也可能是剛撥補過去、還沒盤點的新批號。<br>照樣寫入的話，會留在提醒中心「待確認的耗用批號」，用「批號更正」改好或按「沒問題」才會消失。</div></div>`;
+  return appConfirm('', { title:`這些耗用的批號可能不對（${sus.length} 筆）`, html, okText:'照樣寫入', cancelText:'取消，先不寫入', kind:'confirm' });
+}
+function frEscU(x){ return String(x??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+// 提醒中心：最近 14 天被抓到、還沒處理的耗用批號
+async function fetchLotUsagePending(){
+  const from = shiftDate(todayStr(), -14);
+  const [{ data: rows }, ok] = await Promise.all([
+    fetchAllRows(()=>sb.from('usage_lot_campus').select('upload_date,drug_code8,lot_no,campus,qty').gte('upload_date', from).order('upload_date')),
+    frGet('usage_lot_ok', [])
+  ]);
+  const okSet = new Set(ok||[]);
+  const sus = await findSuspiciousLotUsage((rows||[]).map(r=>({ date:r.upload_date, drug_code8:r.drug_code8, lot_no:r.lot_no, campus:r.campus, qty:Number(r.qty) })));
+  return sus.filter(x=>!okSet.has(x.key)).sort((a,b)=>b.date.localeCompare(a.date));
+}
+async function renderLotUsagePanel(){
+  const panel = document.getElementById('lotuse-panel'); if(!panel) return;
+  if(!me || me.role!=='admin'){ panel.style.display = 'none'; return; }
+  panel.style.display = '';
+  const body = document.getElementById('lotuse-panel-body');
+  body.innerHTML = '<div style="padding:12px;text-align:center;color:#bbb">檢查中...</div>';
+  let list; try{ list = await fetchLotUsagePending(); }catch(e){ body.innerHTML = `<div style="color:#A32D2D;font-size:13px">檢查失敗：${e.message}</div>`; return; }
+  document.getElementById('lotuse-count-badge').textContent = list.length ? `（${list.length}筆）` : '';
+  masterBadgeLotUse = list.length; refreshMasterTabBadge(masterBadgeHis);
+  if(!list.length){ body.innerHTML = '<div style="padding:12px;text-align:center;color:#bbb;font-size:14px">目前沒有待確認的耗用批號</div>'; return; }
+  const md = d => `${+d.slice(5,7)}/${+d.slice(8,10)}`;
+  body.innerHTML = `<div class="tbl-wrap"><table data-nosort style="font-size:15px">
+    <thead><tr><th class="c">日期</th><th class="c">院區</th><th>品項／批號</th><th class="c">數量</th><th>原因</th><th></th></tr></thead>
+    <tbody>${list.map((x,i)=>`<tr><td class="c" style="vertical-align:top">${md(x.date)}</td><td class="c" style="vertical-align:top">${x.campus==='dl'?'斗六':'虎尾'}</td>
+      <td style="vertical-align:top">${frEscU(x.name)}<div style="font-family:monospace;font-size:13px;color:#555">${frEscU(x.lot_no)}</div></td>
+      <td class="c" style="vertical-align:top">${x.qty}</td>
+      <td style="font-size:13px;line-height:1.7;vertical-align:top">${x.why.map(w=>`<div style="color:#8A5A12">${w}</div>`).join('')}<div style="color:#888">目前在用：${x.using.length?x.using.map(frEscU).join('、'):'（沒有其他批號）'}</div></td>
+      <td style="vertical-align:top;white-space:nowrap"><button class="btn btn-sm" style="font-size:13px" onclick="lotUseOk('${encodeURIComponent(x.key)}')">沒問題</button></td></tr>`).join('')}</tbody></table></div>
+    <div style="font-size:12px;color:#999;margin-top:4px">批號錯了：到上傳耗用頁「🔧 批號更正」改好，這裡就會消失。確定沒錯（例如剛撥補的新批號）：按「沒問題」。</div>`;
+}
+async function lotUseOk(k){
+  const ok = await frGet('usage_lot_ok', []) || [];
+  ok.push(decodeURIComponent(k));
+  await frSet('usage_lot_ok', ok.slice(-500));
+  renderLotUsagePanel();
+}
+
+/* ══════════════ 院區對帳：同一個院區，前一次盤點 − 中間這個院區打掉的 ＝ 這次應該盤到的（逐批號）══════════════
+   只比「每瓶 1 劑」的品項；數量只變多（撥補進來）不算錯 */
+let campusReconCache = null, campusReconAt = 0;
+async function fetchCampusRecon(force){
+  if(!force && campusReconCache && Date.now()-campusReconAt < 60000) return campusReconCache;
+  const today = todayStr(), from = shiftDate(today, -21);
+  const [{ data: tr }, { data: tl }, { data: vm }, { data: ulc }, { data: up }, { data: first }] = await Promise.all([
+    fetchAllRows(()=>sb.from('tally_records').select('campus,drug_code8,tally_date,tally_qty').in('campus',['dl','hw']).gte('tally_date', from).order('tally_date')),
+    fetchAllRows(()=>sb.from('tally_lot_records').select('campus,drug_code8,lot_no,tally_date,qty').in('campus',['dl','hw']).gte('tally_date', from).order('tally_date')),
+    sb.from('vaccine_master').select('drug_code8,alias_of,tally_name,doses_per_vial,niis_declare_timing'),
+    fetchAllRows(()=>sb.from('usage_lot_campus').select('upload_date,drug_code8,lot_no,campus,qty').gte('upload_date', from).order('upload_date')),
+    fetchAllRows(()=>sb.from('usage_uploads').select('upload_date,drug_code8').gte('upload_date', from).order('upload_date')),
+    sb.from('usage_lot_campus').select('upload_date').order('upload_date').limit(1)
+  ]);
+  const firstDay = (first||[])[0] && first[0].upload_date;
+  if(!firstDay){ campusReconCache = { list:[] }; campusReconAt = Date.now(); return campusReconCache; }
+  const canon = {}, info = {}; (vm||[]).forEach(v=>{ canon[v.drug_code8] = v.alias_of || v.drug_code8; info[v.drug_code8] = v; });
+  const cc = c => canon[c] || c;
+  const timing = c => (info[c] && info[c].niis_declare_timing==='same_day') ? 'same_day' : 'next_day';
+  const uploadedBy = { same_day:new Set(), next_day:new Set() };
+  (up||[]).forEach(r=>uploadedBy[timing(r.drug_code8)].add(r.upload_date));
+  const tot = {}, lotQ = {}, lotSum = {};
+  (tr||[]).forEach(t=>{ const k = t.campus+'|'+cc(t.drug_code8)+'|'+t.tally_date; tot[k] = (tot[k]||0)+Number(t.tally_qty||0); });
+  (tl||[]).forEach(t=>{ const k = t.campus+'|'+cc(t.drug_code8)+'|'+t.tally_date; lotSum[k] = (lotSum[k]||0)+Number(t.qty||0); ((lotQ[k] = lotQ[k]||{})[t.lot_no] = (lotQ[k][t.lot_no]||0)+Number(t.qty||0)); });
+  const used = {}; (ulc||[]).forEach(u=>{ const k = u.campus+'|'+cc(u.drug_code8)+'|'+u.lot_no; (used[k] = used[k]||[]).push({ d:u.upload_date, q:Number(u.qty||0) }); });
+  const md = d => `${+d.slice(5,7)}/${+d.slice(8,10)}`;
+  const list = [];
+  const pairs = [...new Set(Object.keys(tot).map(k=>k.split('|').slice(0,2).join('|')))];
+  for(const pc of pairs){
+    const [campus, c8] = pc.split('|');
+    const v = info[c8] || {}; if((Number(v.doses_per_vial)||1) !== 1) continue; // 多劑瓶開瓶後不好換算，不比
+    const full = Object.keys(tot).filter(k=>k.startsWith(pc+'|')).map(k=>k.split('|')[2])
+      .filter(d=>Math.abs((lotSum[pc+'|'+d]||0) - tot[pc+'|'+d]) < 0.001).sort();
+    // 最近一次「耗用已上傳」的盤點，跟它前一次盤點比；中間的耗用要在有批號×院區資料之後
+    const T1 = [...full].reverse().find(d=>uploadedBy[timing(c8)].has(d));
+    if(!T1) continue;
+    const T0 = [...full].reverse().find(d=>d<T1);
+    if(!T0 || shiftDate(T0,1) < firstDay) continue;
+    const q0 = lotQ[pc+'|'+T0] || {}, q1 = lotQ[pc+'|'+T1] || {};
+    const lots = [...new Set([...Object.keys(q0), ...Object.keys(q1), ...Object.keys(used).filter(k=>k.startsWith(pc+'|')).map(k=>k.slice(pc.length+1))])];
+    const rows = lots.map(lot=>{
+      const u = (used[pc+'|'+lot]||[]).filter(x=>x.d>T0 && x.d<=T1).reduce((a,x)=>a+x.q,0);
+      const a0 = q0[lot]||0, a1 = q1[lot]||0, exp = a0 - u, diff = Math.round((a1-exp)*100)/100;
+      return { lot, a0, u, exp, a1, diff };
+    }).filter(r=>r.diff!==0);
+    if(!rows.length) continue;
+    const neg = rows.filter(r=>r.diff<0), pos = rows.filter(r=>r.diff>0);
+    if(!neg.length) continue; // 只有變多：多半是撥補進來，不算錯
+    const net = rows.reduce((a,r)=>a+r.diff,0);
+    const kind = (pos.length && Math.abs(net)<0.001) ? 'swap' : 'short';
+    list.push({ campus, code8:c8, name:(info[c8]&&info[c8].tally_name)||c8, T0, T1, rows, kind });
+  }
+  list.sort((a,b)=>b.T1.localeCompare(a.T1) || a.name.localeCompare(b.name));
+  campusReconCache = { list }; campusReconAt = Date.now();
+  return campusReconCache;
+}
+async function renderCampusReconPanel(){
+  const panel = document.getElementById('crecon-panel'); if(!panel) return;
+  if(!me || me.role!=='admin'){ panel.style.display = 'none'; return; }
+  panel.style.display = '';
+  const body = document.getElementById('crecon-panel-body');
+  body.innerHTML = '<div style="padding:12px;text-align:center;color:#bbb">檢查中...</div>';
+  let res; try{ res = await fetchCampusRecon(true); }catch(e){ body.innerHTML = `<div style="color:#A32D2D;font-size:13px">檢查失敗：${e.message}</div>`; return; }
+  const list = res.list;
+  document.getElementById('crecon-count-badge').textContent = list.length ? `（${list.length}筆）` : '';
+  masterBadgeRecon = list.length; refreshMasterTabBadge(masterBadgeHis);
+  if(!list.length){ body.innerHTML = '<div style="padding:12px;text-align:center;color:#bbb;font-size:14px">斗六、虎尾各自對帳都對得上</div>'; return; }
+  const md = d => `${+d.slice(5,7)}/${+d.slice(8,10)}`;
+  const tag = { swap:['疑似盤錯批號','#FDECEC','#A32D2D'], short:['數量少了','#FFF4E0','#8A5A12'] };
+  body.innerHTML = `<div class="tbl-wrap"><table data-nosort style="font-size:15px">
+    <thead><tr><th class="c">院區</th><th>品項</th><th>批號對帳</th><th>判斷</th></tr></thead>
+    <tbody>${list.map(x=>{ const t = tag[x.kind]; return `<tr>
+      <td class="c" style="vertical-align:top;white-space:nowrap">${x.campus==='dl'?'斗六':'虎尾'}</td>
+      <td style="vertical-align:top">${frEscU(x.name)}<div style="font-size:12px;color:#999">${md(x.T0)} → ${md(x.T1)}</div></td>
+      <td style="font-size:14px;line-height:1.9;vertical-align:top">${x.rows.map(r=>`<div><span style="font-family:monospace">${frEscU(r.lot)}</span>　${md(x.T0)} 盤 ${r.a0} − 打掉 ${r.u} ＝ 應剩 <b>${r.exp}</b>，${md(x.T1)} 盤到 <b>${r.a1}</b> <span style="color:${r.diff<0?'#A32D2D':'#1B3A6B'}">（${r.diff>0?'多':'少'} ${Math.abs(r.diff)}）</span></div>`).join('')}</td>
+      <td style="vertical-align:top;font-size:14px;line-height:1.7"><span style="background:${t[1]};color:${t[2]};padding:1px 8px;border-radius:6px;font-size:12px;font-weight:600">${t[0]}</span>
+        <div>${x.kind==='swap' ? `請${x.campus==='dl'?'斗六':'虎尾'}覆盤批號，<br>或查耗用有沒有記錯批號` : `請${x.campus==='dl'?'斗六':'虎尾'}覆盤，<br>或查有沒有漏記耗用`}</div></td></tr>`; }).join('')}</tbody></table></div>
+    <div style="font-size:12px;color:#999;margin-top:4px;line-height:1.7">只比每瓶 1 劑的品項。數量只有變多（多半是撥補進來）不列出。<br>耗用要上傳後才比；有批號×院區資料之前的日子不比。</div>`;
 }
 
 /* ── 耗用報表批號更正：把某天某品項「錯的批號」耗用量搬到「對的批號」，直接改usage_uploads原始資料，
@@ -7735,6 +8109,20 @@ async function commitLotFix(){
     await sb.from('usage_uploads').insert({ upload_date: date, campus: wrongRow.campus, drug_code8: code8, niis_code: wrongRow.niis_code, lot_no: correctLot, usage_qty: qty, uploaded_by: me.emp_id });
   }
 
+  // 批號×院區也一起搬（院區照原本那筆；兩個院區都有就先扣斗六、不夠再扣虎尾）
+  try{
+    const { data: lc } = await sb.from('usage_lot_campus').select('*').eq('upload_date', date).eq('drug_code8', code8).in('lot_no', [wrongLot, correctLot]);
+    let left = qty;
+    for(const r of (lc||[]).filter(x=>x.lot_no===wrongLot).sort((a,b)=>a.campus.localeCompare(b.campus))){
+      if(left<=0) break;
+      const mv = Math.min(left, Number(r.qty)); left -= mv;
+      if(Number(r.qty)-mv <= 0) await sb.from('usage_lot_campus').delete().eq('upload_date', date).eq('drug_code8', code8).eq('lot_no', wrongLot).eq('campus', r.campus);
+      else await sb.from('usage_lot_campus').update({ qty: Number(r.qty)-mv }).eq('upload_date', date).eq('drug_code8', code8).eq('lot_no', wrongLot).eq('campus', r.campus);
+      const ex = (lc||[]).find(x=>x.lot_no===correctLot && x.campus===r.campus);
+      if(ex){ ex.qty = Number(ex.qty)+mv; await sb.from('usage_lot_campus').update({ qty: ex.qty }).eq('upload_date', date).eq('drug_code8', code8).eq('lot_no', correctLot).eq('campus', r.campus); }
+      else { const nr = { upload_date:date, drug_code8:code8, lot_no:correctLot, campus:r.campus, qty:mv, updated_by: me.emp_id }; (lc||[]).push(nr); await sb.from('usage_lot_campus').insert(nr); }
+    }
+  }catch(e){}
   alert('批號更正完成，月報表與NIIS結存輔助已同步反映最新資料');
   closeModal('modal-lot-fix');
   renderUploadHistory();
@@ -10268,7 +10656,20 @@ async function renderMonthlyReport(opts){
     }
     // 盤點檢核用：算到盤點那天（opts.asOf）的月報表結存、NIIS 結存
     let sysAtDay = null, niisAtDay = null, niisStale = false;
-    if(opts.asOf && hasBaseline){
+    const atDays = {};
+    const calcAt = T => {
+      const days = usageByLotByDate[key] || {};
+      const tx = (txByLotDate[key]||[]).filter(x=>x.d<=T).reduce((a,x)=>a+x.q,0);
+      const cons = isWholeVialItem
+        ? Object.keys(days).filter(d=>d<=T).reduce((a,d)=>a+Math.ceil(days[d]/dosesPerVial),0)
+        : Math.ceil(Object.keys(days).filter(d=>d<=T).reduce((a,d)=>a+days[d],0)/dosesPerVial);
+      const na = (niisAllByKey[key]||[]).find(n=>n.date<=T) || null;
+      let st = false;
+      if(na && na.date < T) st = Object.keys(days).some(d=>d>na.date && d<=T && days[d]>0) || (txByLotDate[key]||[]).some(x=>x.d>na.date && x.d<=T);
+      return { sysAtDay: Math.round((startVials + tx - cons)*100)/100, niisAtDay: na, niisStale: st };
+    };
+    if(Array.isArray(opts.asOf) && hasBaseline) opts.asOf.forEach(T=>{ atDays[T] = calcAt(T); });
+    if(opts.asOf && !Array.isArray(opts.asOf) && hasBaseline){
       const T = opts.asOf, days = usageByLotByDate[key] || {};
       const tx = (txByLotDate[key]||[]).filter(x=>x.d<=T).reduce((a,x)=>a+x.q,0);
       const cons = isWholeVialItem
@@ -10297,7 +10698,7 @@ async function renderMonthlyReport(opts){
       tallySuggested,
       suggestSource,
       note: saved ? (saved.note || '') : correctionNote,
-      niisLatest, sysAtNiis, niisMismatch, sysAtDay, niisAtDay, niisStale,
+      niisLatest, sysAtNiis, niisMismatch, sysAtDay, niisAtDay, niisStale, atDays,
       saved: !!saved,
     });
   }
