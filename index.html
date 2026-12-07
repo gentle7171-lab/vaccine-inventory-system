@@ -4143,6 +4143,11 @@ async function frOpenEquipCard(fid){
   frEq.acc = frEq.acc || {}; frEq.layout = frEq.layout || {}; frEq.side = frEq.side || {}; frEq.packs = frEq.packs || {};
   // 沒選過左右的品項：同一層依順序輪流放左、右
   for(let n=1;n<=5;n++){ f.items.filter(it=>it.layer===n).forEach((it,k)=>{ if(!frEq.side[it.id]) frEq.side[it.id] = k%2===0 ? 'L' : 'R'; }); }
+  // 冷凍監視片改成照「層×左右格」填；舊的照疫苗填的片數，第一次打開時加總搬過來
+  for(let n=1;n<=5;n++){
+    const lay = frEq.layout[n] = frEq.layout[n] || {};
+    ['L','R'].forEach(sd=>{ const k = 'pack'+sd; if(lay[k]===undefined){ const sum = f.items.filter(it=>it.layer===n && frEq.side[it.id]===sd).reduce((a,it)=>a+(Number(frEq.packs[it.id])||0),0); lay[k] = sum || ''; } });
+  }
   frRenderEquip();
 }
 function frEqV(path){ return path.split('.').reduce((o,k)=>o&&o[k], frEq) ?? ''; }
@@ -4161,12 +4166,13 @@ function frRenderEquip(){
     const its = f.items.filter(it=>it.layer===n);
     const side = sd => its.filter(it=>frEq.side[it.id]===sd).map(it=>`<div style="display:flex;gap:6px;align-items:center;margin:3px 0">
         <span style="flex:1;font-size:14px">${frEsc(it.label)}${frCard(it).exp?'<span style="font-size:11px;color:#0E7C86;margin-left:4px">監視卡</span>':''}</span>
-        <input class="inp" type="number" min="0" style="width:56px;font-size:13px;padding:2px 4px" title="冷凍監視片片數" placeholder="片" value="${frEsc(frEq.packs[it.id]??'')}" onchange="frEq.packs['${it.id}']=this.value===''?'':Number(this.value)">
         <button class="btn btn-sm" style="font-size:12px;padding:1px 8px" title="換到另一邊" onclick="frEq.side['${it.id}']='${sd==='L'?'R':'L'}';frRenderEquip()">${sd==='L'?'→':'←'}</button></div>`).join('') || '<div style="color:#bbb;font-size:13px">（空）</div>';
+    const lay = frEq.layout[n] || {};
+    const packIn = sd => `<div style="display:flex;gap:4px;align-items:center;margin-top:6px;font-size:13px;color:#666">冷凍片 <select class="inp" style="width:64px;font-size:13px;padding:2px 4px" onchange="frEqPack(${n},'${sd}',this.value)">${['','1','2'].map(v=>`<option value="${v}"${String(lay['pack'+sd]??'')===v?' selected':''}>${v===''?'—':v}</option>`).join('')}</select> 片</div>`;
     return `<tr><td style="padding:8px;color:#666;white-space:nowrap;vertical-align:top">第${'一二三四五'[n-1]}層${n>f.layers?'<div style="font-size:11px;color:#bbb">冰箱沒有這層</div>':''}</td>
-      <td style="padding:8px;vertical-align:top;min-width:180px">${side('L')}</td>
+      <td style="padding:8px;vertical-align:top;min-width:180px">${side('L')}${packIn('L')}</td>
       <td style="padding:8px;text-align:center;vertical-align:top"><label style="font-size:13px;white-space:nowrap"><input type="checkbox" ${frEq.layout[n]&&frEq.layout[n].thermo?'checked':''} onchange="frEqSet('layout.${n}.thermo',this.checked)"> 溫度計</label></td>
-      <td style="padding:8px;vertical-align:top;min-width:180px">${side('R')}</td>
+      <td style="padding:8px;vertical-align:top;min-width:180px">${side('R')}${packIn('R')}</td>
       <td style="padding:8px;vertical-align:top">${inp('layout.'+n+'.note','Datalog／保全感應器','140px')}</td></tr>`;
   }).join('');
   ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:1100px;margin:0 auto;overflow:hidden">
@@ -4192,10 +4198,16 @@ function frRenderEquip(){
       </div>
       <div>
         <div style="font-weight:600;color:#1B3A6B;margin-bottom:4px">③ 疫苗平面配置圖</div>
-        <div style="font-size:12px;color:#999;margin-bottom:6px">疫苗照冰箱配置圖帶入（改位置請到配置圖拖曳）。用 →／← 換左右邊；數字框填冷凍監視片片數；有設定監視卡效期的會自動打勾。</div>
+        <div style="font-size:12px;color:#999;margin-bottom:6px">疫苗照冰箱配置圖帶入（改位置請到配置圖拖曳）。用 →／← 換左右邊；每格下面選冷凍監視片片數（一層左右加起來最多 2 片）；有設定監視卡效期的會自動打勾。</div>
         <div class="tbl-wrap" data-noexport><table data-nosort style="font-size:14px"><thead><tr><th></th><th>左</th><th class="c">高低溫度計</th><th>右</th><th>最右欄</th></tr></thead><tbody>${layers}</tbody></table></div>
         ${f.layers>5?`<div style="font-size:12px;color:#A32D2D;margin-top:6px">這台冰箱有 ${f.layers} 層，範本只有 5 層，第 6 層以後不會印出。</div>`:''}
       </div></div></div>`;
+}
+function frEqPack(n, sd, v){
+  const lay = frEq.layout[n] = frEq.layout[n] || {};
+  const other = Number(lay['pack'+(sd==='L'?'R':'L')]) || 0;
+  if((Number(v)||0) + other > 2){ alert('一層最多 2 片冷凍監視片，請先把另一格調少'); frRenderEquip(); return; }
+  lay['pack'+sd] = v==='' ? '' : Number(v);
 }
 async function frSaveEquip(){ return frSet('fridge_card_'+frEqFid, frEq); }
 async function frCloseEquip(){ if(await frSaveEquip()){ const ov = document.getElementById('fr-eq-ov'); if(ov) ov.remove(); appToast('已儲存設備資料卡'); } }
@@ -4247,7 +4259,7 @@ async function frExportEquip(){
     [['L',1],['R',3]].forEach(([sd,c])=>{
       const g = its.filter(it=>e.side[it.id]===sd);
       setP(cell(1,r,c),0, '疫苗名稱：' + g.map(it=>it.label).join('、'));
-      const hasCard = g.some(it=>frCard(it).exp), pk = g.reduce((a,it)=>a+(Number(e.packs[it.id])||0),0);
+      const hasCard = g.some(it=>frCard(it).exp), pk = Number(lay['pack'+sd]) || 0;
       setP(cell(1,r+1,c),0, `溫度監視卡  ${box(hasCard)}`);
       setP(cell(1,r+1,c),1, `冷凍監視片  ${box(pk>0)}  ${pk>0?pk:'    '}  片`);
     });
