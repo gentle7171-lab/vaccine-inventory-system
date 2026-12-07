@@ -4442,7 +4442,7 @@ async function frBuildXlsx(b64, build, filename){
   let tail = xml.slice(xml.indexOf('</sheetData>') + '</sheetData>'.length).replace(/<mergeCells[\s\S]*?<\/mergeCells>/,'').replace(/<conditionalFormatting[\s\S]*<\/conditionalFormatting>/,'');
   const { rows, merges, lastRow, extra } = build();
   const out = head.replace(/<dimension ref="[^"]*"\/>/, `<dimension ref="A1:L${lastRow}"/>`) + `<sheetData>${rows}</sheetData>` + `<mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells>` + (extra||'') + tail;
-  zip.file('xl/worksheets/sheet1.xml', xlsxPrintA4(out));
+  zip.file('xl/worksheets/sheet1.xml', xlsxPrintA4(out, null, true)); // 冰箱報表：整張縮成一頁 A4
   const blob = await zip.generateAsync({ type:'blob', mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 3000);
@@ -12022,7 +12022,7 @@ function xToDate(s){ if(!s) return null; const d=new Date(s+'T00:00:00'); return
 
 
 // 匯出報表一律設成 A4、寬度縮成一頁（高度不限）；欄寬合計太寬就自動改橫印
-function xlsxPrintA4(xml, forceOrient){
+function xlsxPrintA4(xml, forceOrient, onePage){
   const colIdx = c => c.split('').reduce((a,ch)=>a*26+ch.charCodeAt(0)-64,0);
   const dim = (xml.match(/<dimension ref="[A-Z]+\d+:([A-Z]+)\d+"/)||[])[1];
   const lastCol = dim ? colIdx(dim) : 12;
@@ -12044,7 +12044,7 @@ function xlsxPrintA4(xml, forceOrient){
   } else xml = xml.replace(/(<worksheet\b[^>]*>)/, '$1<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>');
   const rid = ((xml.match(/<pageSetup\b[^>]*(r:id="[^"]*")/)||[])[1]) || '';
   xml = xml.replace(/<pageSetup\b[^>]*\/>/, '');
-  const ps = `<pageSetup paperSize="9" orientation="${orient}" fitToWidth="1" fitToHeight="0"${rid?' '+rid:''}/>`;
+  const ps = `<pageSetup paperSize="9" orientation="${orient}" fitToWidth="1" fitToHeight="${onePage?1:0}"${rid?' '+rid:''}/>`;
   const pm = '<pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>';
   if(/<pageMargins\b[^>]*\/>/.test(xml)) xml = xml.replace(/<pageMargins\b[^>]*\/>/, pm + ps);
   else {
