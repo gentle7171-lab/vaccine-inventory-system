@@ -4274,11 +4274,10 @@ function frEqPack(n, sd, v){
   lay['pack'+sd] = v==='' ? '' : Number(v);
 }
 // 溫流圖（最新一次）這一層的溫層，例如「最高溫 4.1～6.7℃」
-function frLayerTempText(f, n, sep){
+function frLayerTempText(f, n){
   const maps = frMaps[f.id] || [], map = maps[0]; if(!map) return '';
-  const rank = frRank(map.layers), tag = rank.label[n-1] || '', st = rank.st[n-1];
-  const rng = st && st.lo!==null ? `${st.lo}～${st.hi}℃` : '';
-  return [tag, rng].filter(Boolean).join(sep || ' ');
+  const tag = frRank(map.layers).label[n-1] || '';
+  return tag ? tag + '層' : '';   // 例：最高溫層
 }
 async function frSaveEquip(){ return frSet('fridge_card_'+frEqFid, frEq); }
 async function frCloseEquip(){ if(await frSaveEquip()){ const ov = document.getElementById('fr-eq-ov'); if(ov) ov.remove(); appToast('已儲存設備資料卡'); } }
@@ -4346,16 +4345,22 @@ async function frExportEquip(){
     const th = cell(1,r,2), thPs = kids(th,'p');
     // 高低溫度計格子是直書，□ 在最後一段
     for(let i=thPs.length-1;i>=0;i--){ const tx = getP(th,i); if(/[□■]/.test(tx)){ setP(th,i, tx.replace(/[□■]/, box(lay.thermo))); break; } }
-    const rightTxt = [frLayerTempText(f, n, '\n'), lay.note].filter(Boolean).join('\n');
+    const rightTxt = [frLayerTempText(f, n), lay.note].filter(Boolean).join('\n');
     if(rightTxt){
       const rc = cell(1,r,4); setP(rc,0, rightTxt);
-      // 最右欄很窄：字改 8 號，溫度範圍才不會被拆成兩行
+      // 最右欄：標楷體 12 號
       [...rc.getElementsByTagNameNS(W,'r')].forEach(run=>{
         let rPr = kids(run,'rPr')[0]; if(!rPr){ rPr = doc.createElementNS(W,'w:rPr'); run.insertBefore(rPr, run.firstChild); }
-        ['sz','szCs'].forEach(nm=>{ kids(rPr,nm).forEach(x=>rPr.removeChild(x)); const e = doc.createElementNS(W,'w:'+nm); e.setAttributeNS(W,'w:val','16'); rPr.appendChild(e); });
+        kids(rPr,'rFonts').forEach(x=>rPr.removeChild(x));
+        const rf = doc.createElementNS(W,'w:rFonts'); ['ascii','hAnsi','eastAsia','cs'].forEach(a=>rf.setAttributeNS(W,'w:'+a,'標楷體')); rPr.insertBefore(rf, rPr.firstChild);
+        ['sz','szCs'].forEach(nm=>{ kids(rPr,nm).forEach(x=>rPr.removeChild(x)); const e = doc.createElementNS(W,'w:'+nm); e.setAttributeNS(W,'w:val','24'); rPr.appendChild(e); });
       });
     }
   }
+  // 配置圖最右欄加寬（左右疫苗欄各讓一點），標楷體 12 號「最高溫層」才排得下一行
+  { const t2 = tbls[1], gc = [...t2.getElementsByTagNameNS(W,'gridCol')], newGrid = ['1027','2910','1267','2910','1400'];
+    if(gc.length===5) gc.forEach((g,i)=>g.setAttributeNS(W,'w:w', newGrid[i]));
+    [...t2.getElementsByTagNameNS(W,'tcW')].forEach(w=>{ const v = w.getAttributeNS(W,'w') || w.getAttribute('w:w'); if(v==='1630') w.setAttributeNS(W,'w:w','1529'); else if(v==='534') w.setAttributeNS(W,'w:w','735'); }); }
   zip.file('word/document.xml', new XMLSerializer().serializeToString(doc));
   const blob = await zip.generateAsync({ type:'blob', compression:'DEFLATE', mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
