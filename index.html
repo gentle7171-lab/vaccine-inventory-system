@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+\<!DOCTYPE html>
 <html lang="zh-TW">
 <head>
 <meta charset="UTF-8">
@@ -9797,8 +9797,23 @@ async function saveStockCheckNote(el){
    純參考對照用，沒辦法真的連到政府系統送出。有耗用的批號會標黃提示。 */
 /* ── 結存後耗用有變動：已結存的日期後來又多了耗用 → 補結存（改那天的申報耗用，差額從那天和之後每一天的結存扣掉） ── */
 let niisChangedList = [], niisChangedVmap = {};
-function renderNiisChanged(){
+let niisChangedTok = 0;
+async function renderNiisChanged(){
   const box = document.getElementById('niis-changed-panel'); if(!box) return;
+  // 再用月報表確認：最後一次結存那天，系統結存＝NIIS 結存的話，代表耗用已經算在起始庫存或其他異動裡（例如重新結存、第一次結存），不用補
+  const tok = ++niisChangedTok;
+  if(niisChangedList.length){
+    mrSilentClear(); // 剛結存或補結存完，要用最新的資料算
+    try{
+      const yms = [...new Set(niisChangedList.map(c=>(c.lastD||c.date).slice(0,7)))], rep = {};
+      for(const ym of yms) rep[ym] = await mrSilentCached({ ym });
+      if(tok !== niisChangedTok) return;
+      niisChangedList = niisChangedList.filter(c=>{
+        const r = (rep[(c.lastD||c.date).slice(0,7)]||[]).find(x=>x.lotNo===c.lot && (x.code8+'|'+x.lotNo===c.key || x.code8===c.code8));
+        return !(r && r.niisLatest && !r.niisMismatch);
+      });
+    }catch(e){}
+  }
   if(!niisChangedList.length){ box.style.display = 'none'; box.innerHTML = ''; return; }
   const md = d => `${+d.slice(5,7)}/${+d.slice(8,10)}`;
   box.style.display = '';
@@ -9957,7 +9972,7 @@ async function renderNiisMirror(vmaster){
       const cand = logs.filter(l=>l.declare_date>=start && conv(days[l.declare_date]||0) > Number(l.declared_usage||0)).map(l=>l.declare_date);
       const target = cand.length ? cand[cand.length-1] : lastD;
       const tl = logs.find(l=>l.declare_date===target);
-      niisChanged.push({ key:k, code8: tl.drug_code8, lot: tl.lot_no, date: target, was: Number(tl.declared_usage||0), now: Math.round((Number(tl.declared_usage||0)+diff)*100)/100, diff, sys: Math.round(sys*100)/100, dec: Math.round(dec*100)/100, start });
+      niisChanged.push({ key:k, lastD, code8: tl.drug_code8, lot: tl.lot_no, date: target, was: Number(tl.declared_usage||0), now: Math.round((Number(tl.declared_usage||0)+diff)*100)/100, diff, sys: Math.round(sys*100)/100, dec: Math.round(dec*100)/100, start });
     });
   }
   niisChangedList = niisChanged.sort((a,b)=>a.date.localeCompare(b.date) || a.lot.localeCompare(b.lot));
