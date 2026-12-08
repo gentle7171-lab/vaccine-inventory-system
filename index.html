@@ -1250,11 +1250,7 @@ input[type=number]{-moz-appearance:textfield}
         </label>
         <div class="vsec-desc">例如多廠牌共用庫存碼、多人瓶跨日不重算。管理總覽顯示「不比對」、不列入斗六撥補建議；全院庫存核對改用盤點量</div>
       </div>
-      <div class="fg" style="margin-top:6px">
-        <label>沒有窗口的耗用（例如住院）算給</label>
-        <select class="inp" id="vacc-nowin-campus" style="width:200px"><option value="">不指定</option><option value="dl">斗六</option><option value="hw">虎尾</option></select>
-        <div class="vsec-desc">院區對帳用。不指定：院區少掉的數量剛好等於沒有窗口的耗用時，只註明「可能是住院用的」，不算錯</div>
-      </div>
+
       <div class="fg" style="margin-top:6px">
         <label>共用批號庫存（別名，選填）</label>
         <select id="vacc-alias-of" class="inp"><option value="">無（獨立管理批號）</option></select>
@@ -6178,7 +6174,6 @@ async function openVaccineModal(code8){
       document.getElementById('vacc-hw-par-level').value = data.hw_par_level!=null ? data.hw_par_level : '';
       document.getElementById('vacc-whole-vial-deduct').checked = !!data.whole_vial_deduct;
       document.getElementById('vacc-skip-stock-compare').checked = !!data.skip_stock_compare;
-      document.getElementById('vacc-nowin-campus').value = (await getNoWinCampus())[data.drug_code8] || '';
       document.getElementById('vacc-lab-form-reminder').checked = !!data.lab_form_reminder;
       document.getElementById('vacc-staff-item').checked = !!data.staff_item;
       document.getElementById('vacc-alias-of').value = data.alias_of||'';
@@ -6206,7 +6201,6 @@ async function openVaccineModal(code8){
     document.getElementById('vacc-hw-par-level').value = '';
     document.getElementById('vacc-whole-vial-deduct').checked = false;
     document.getElementById('vacc-skip-stock-compare').checked = false;
-    document.getElementById('vacc-nowin-campus').value = '';
     document.getElementById('vacc-lab-form-reminder').checked = false;
     document.getElementById('vacc-staff-item').checked = false;
     document.getElementById('vacc-alias-of').value = '';
@@ -6332,8 +6326,6 @@ async function saveVaccine(){
     ? await sb.from('vaccine_master').update(row).eq('drug_code8', editCode)
     : await sb.from('vaccine_master').insert(row);
   if(error){ alert('儲存失敗：'+error.message); return; }
-  { const m = await getNoWinCampus(), v = document.getElementById('vacc-nowin-campus').value;
-    if((m[row.drug_code8]||'') !== v){ if(v) m[row.drug_code8] = v; else delete m[row.drug_code8]; m._set = true; await frSet('no_window_campus', m); } }
   renderVaccines();
   if(!editCode){
     // 新增疫苗完成後，直接在同一個視窗切換為編輯模式，接續設定批號，減少額外點擊
@@ -8145,11 +8137,6 @@ async function lotUseOk(k){
 
 /* ══════════════ 院區對帳：同一個院區，前一次盤點 − 中間這個院區打掉的 ＝ 這次應該盤到的（逐批號）══════════════
    只比「每瓶 1 劑」的品項；數量只變多（撥補進來）不算錯 */
-// 沒有窗口的耗用算給哪個院區（app_settings: no_window_campus）。還沒設定過時，B肝（ENG1NCD4）預設算給斗六
-async function getNoWinCampus(){
-  const m = await frGet('no_window_campus', null);
-  return m || { ENG1NCD4:'dl' };
-}
 let campusReconCache = null, campusReconAt = 0;
 function fetchCampusRecon(force){ return oneAtATime('fetchCampusRecon', ()=>_fetchCampusRecon(force)); }
 async function _fetchCampusRecon(force){
@@ -8173,12 +8160,10 @@ async function _fetchCampusRecon(force){
   const tot = {}, lotQ = {}, lotSum = {};
   (tr||[]).forEach(t=>{ const k = t.campus+'|'+cc(t.drug_code8)+'|'+t.tally_date; tot[k] = (tot[k]||0)+Number(t.tally_qty||0); });
   (tl||[]).forEach(t=>{ const k = t.campus+'|'+cc(t.drug_code8)+'|'+t.tally_date; lotSum[k] = (lotSum[k]||0)+Number(t.qty||0); ((lotQ[k] = lotQ[k]||{})[t.lot_no] = (lotQ[k][t.lot_no]||0)+Number(t.qty||0)); });
-  const nowin = await getNoWinCampus();
+  // 沒有窗口（住院等）的耗用不算給任何院區，只拿來解釋院區少掉的數量
   const used = {}, unassigned = {};
   (ulc||[]).forEach(u=>{
-    const c8 = cc(u.drug_code8);
-    let camp = u.campus;
-    if(camp==='none') camp = nowin[u.drug_code8] || nowin[c8] || 'none';   // 有設定算給哪個院區就直接算過去
+    const c8 = cc(u.drug_code8), camp = u.campus;
     const k = camp+'|'+c8+'|'+u.lot_no, x = { d:u.upload_date, q:Number(u.qty||0) };
     if(camp==='none') (unassigned[c8+'|'+u.lot_no] = unassigned[c8+'|'+u.lot_no]||[]).push(x);
     else (used[k] = used[k]||[]).push(x);
