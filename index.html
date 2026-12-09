@@ -1115,7 +1115,7 @@ input[type=number]{-moz-appearance:textfield}
 
         <div id="lotuse-panel" style=""display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
           <div style="font-size:15px;font-weight:600;color:#1B3A6B">💉 待確認的耗用批號 <span id="lotuse-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
-          <div style="font-size:12px;color:#999;margin-top:4px">最近 14 天：院區打了「燈號沒開」或「上次盤點是 0」的批號。</div>
+          <div style="font-size:12px;color:#999;margin-top:4px">最近 14 天：院區打的批號，在「打之前那次盤點」是 0 或沒有。院區平常沒盤的品項（例如由藥庫發的）不檢查。</div>
           <div id="lotuse-panel-body" style="margin-top:10px"></div>
         </div>
 
@@ -8069,12 +8069,18 @@ async function findSuspiciousLotUsage(entries){
   const out = [];
   entries.forEach(e=>{
     const c8 = cc(e.drug_code8), k = c8+'|'+e.lot_no, L = light[k];
-    const why = [];
-    if(!L) why.push('系統裡查不到這個批號');
-    else if(!L[e.campus]) why.push(`${lab(e.campus)}沒有在用這個批號（燈號沒開）`);
     const byDate = tl2[e.campus+'|'+c8] || {};
-    const prevD = Object.keys(byDate).filter(d=>d<e.date).sort().at(-1);
-    if(prevD && !(byDate[prevD][e.lot_no] > 0)) why.push(`${lab(e.campus)}這個批號 ${md(prevD)} 盤點是 0`);
+    // 這個院區平常沒有盤這個品項（例如 BCG 都由藥庫發、算在斗六）→ 不檢查
+    if(!Object.keys(byDate).length) return;
+    const why = [];
+    if(!L){ why.push('系統裡查不到這個批號'); }
+    else {
+      // 看「打之前」那次盤點（前一次）：有這個批號就沒問題。燈號是盤點後才關的，不能拿現在的燈號判斷
+      const prevD = Object.keys(byDate).filter(d=>d<e.date).sort().at(-1);
+      if(prevD){
+        if(!(byDate[prevD][e.lot_no] > 0)) why.push(e.lot_no in byDate[prevD] ? `${lab(e.campus)}這個批號 ${md(prevD)} 盤點是 0` : `${lab(e.campus)} ${md(prevD)} 盤點沒有這個批號`);
+      } else if(!L[e.campus]) why.push(`${lab(e.campus)}沒有在用這個批號（燈號沒開）`);
+    }
     if(!why.length) return;
     // 這個院區目前在用的批號（燈號有開的）
     const using = Object.keys(light).filter(x=>x.startsWith(c8+'|') && light[x][e.campus] && light[x].active).map(x=>x.slice(c8.length+1)).filter(l=>l!==e.lot_no);
@@ -10727,7 +10733,8 @@ async function renderMonthlyReport(opts){
     let aa = n.applied_adjust; if(typeof aa==='string'){ try{ aa = JSON.parse(aa); }catch(e){ aa = []; } }
     (Array.isArray(aa)?aa:[]).forEach(x=>{ (niisAppliedMap[key] = niisAppliedMap[key] || new Set()).add(x.direction+'|'+x.tx_date+'|'+Number(x.rawQty)); });
     { const dpv0 = (vmap[n.drug_code8] && vmap[n.drug_code8].doses_per_vial) || 1, wv0 = !!(vmap[n.drug_code8] && vmap[n.drug_code8].whole_vial_deduct);
-      (niisAllByKey[key] = niisAllByKey[key] || []).push({ date: n.declare_date, vials: Math.round((wv0 ? Number(n.closing_stock) : Number(n.closing_stock)/dpv0)*100)/100 }); }
+      (niisAllByKey[key] = niisAllByKey[key] || []).push({ date: n.declare_date, vials: Math.round((wv0 ? Number(n.closing_stock) : Number(n.closing_stock)/dpv0)*100)/100,
+        ap: new Set((Array.isArray(aa)?aa:[]).map(x=>x.direction+'|'+x.tx_date+'|'+Number(x.rawQty))) }); }
     if(niisLatestMap[key]) return; // 已依declare_date新到舊排序，第一筆遇到的就是最新
     const dosesPerVial = (vmap[n.drug_code8] && vmap[n.drug_code8].doses_per_vial) || 1;
     const wholeVial = !!(vmap[n.drug_code8] && vmap[n.drug_code8].whole_vial_deduct);
@@ -10871,7 +10878,12 @@ async function renderMonthlyReport(opts){
       const cons = isWholeVialItem
         ? Object.keys(days).filter(d=>d<=T).reduce((a,d)=>a+Math.ceil(days[d]/dosesPerVial),0)
         : Math.ceil(Object.keys(days).filter(d=>d<=T).reduce((a,d)=>a+days[d],0)/dosesPerVial);
-      const na = (niisAllByKey[key]||[]).find(n=>n.date<=T) || null;
+      let na = (niisAllByKey[key]||[]).find(n=>n.date<=T) || null;
+      // 結存時「提前」套用了 T 之後才發生的進出貨（例如 12/8 的撥出套進 12/7 的結存）：比盤點時先扣回來，才是 T 當天實際應有的
+      if(na && na.ap && na.ap.size){
+        const later = (txByLotDate[key]||[]).filter(x=>x.d>T && na.ap.has(x.s)).reduce((a,x)=>a+x.q,0);
+        if(later) na = { ...na, vials: Math.round((na.vials - later)*100)/100 };
+      }
       let st = false;
       if(na && na.date < T) st = Object.keys(days).some(d=>d>na.date && d<=T && days[d]>0) || (txByLotDate[key]||[]).some(x=>x.d>na.date && x.d<=T);
       return { sysAtDay: Math.round((startVials + tx - cons)*100)/100, niisAtDay: na, niisStale: st };
