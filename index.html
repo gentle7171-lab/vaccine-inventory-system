@@ -3397,6 +3397,15 @@ input[type=number]{-moz-appearance:textfield}
         <div id="fr-body"></div>
       </div>
       <div id="master-panel-reminders" style="display:none">
+        <div id="rm-summary" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px;min-height:28px"></div>
+        <div id="rm-gA" style="display:none"><div style="font-size:13px;font-weight:600;color:#888;margin:2px 0 8px">帳對不上（每天看）</div><div class="rm-gb"></div></div>
+        <div id="rm-gB" style="display:none"><div style="font-size:13px;font-weight:600;color:#888;margin:6px 0 8px">批號與登記</div><div class="rm-gb"></div></div>
+        <div id="rm-gC" style="display:none"><div style="font-size:13px;font-weight:600;color:#888;margin:6px 0 8px">冰箱與撥補</div><div class="rm-gb"></div></div>
+        <div id="rm-ok" style="display:none;border-top:1px solid #eee;padding-top:10px;margin-top:4px">
+          <div id="rm-ok-line" style="font-size:13px;color:#3B6D11;cursor:pointer;line-height:1.7" onclick="rmToggleOk()"></div>
+          <div id="rm-ok-body" style="display:none;margin-top:10px"></div>
+        </div>
+        <div id="rm-stash" style="display:none">
         <div id="hissetup-panel" style="background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
           <div style="font-size:15px;font-weight:600;color:#1B3A6B;cursor:pointer" onclick="toggleHisSetupPanel()">
             🆕 待設定批號（院內系統） <span id="hissetup-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span>
@@ -3412,7 +3421,7 @@ input[type=number]{-moz-appearance:textfield}
           <div id="packexp-panel-body" style="margin-top:10px"></div>
         </div>
 
-        <div id="lotuse-panel" style=""display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
+        <div id="lotuse-panel" style="display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
           <div style="font-size:15px;font-weight:600;color:#1B3A6B">💉 待確認的耗用批號 <span id="lotuse-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
           <div style="font-size:12px;color:#999;margin-top:4px">最近 14 天：院區打的批號，在「打之前那次盤點」是 0 或沒有。院區平常沒盤的品項（例如由藥庫發的）不檢查。</div>
           <div id="lotuse-panel-body" style="margin-top:10px"></div>
@@ -3424,13 +3433,13 @@ input[type=number]{-moz-appearance:textfield}
           <div id="crecon-panel-body" style="margin-top:10px"></div>
         </div>
 
-        <div id="tallychk-panel" style="""display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
+        <div id="tallychk-panel" style="display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
           <div style="font-size:15px;font-weight:600;color:#1B3A6B">🔍 盤點對不上 <span id="tallychk-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
           <div style="font-size:12px;color:#999;margin-top:4px" id="tallychk-sub"></div>
           <div id="tallychk-panel-body" style="margin-top:10px"></div>
         </div>
 
-        <div id="mrmis-panel" style=""display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
+        <div id="mrmis-panel" style="display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
           <div style="font-size:15px;font-weight:600;color:#1B3A6B">📊 月報表對不上 <span id="mrmis-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
           <div style="font-size:12px;color:#999;margin-top:4px">這個月（和還沒存結存的上個月）：系統結存跟 NIIS 最後一次結存，在同一天比對不一樣的批號。</div>
           <div id="mrmis-panel-body" style="margin-top:10px"></div>
@@ -3486,6 +3495,7 @@ input[type=number]{-moz-appearance:textfield}
           </div>
           <div style="font-size:12px;color:#999;margin-top:4px">依疫苗主檔設定的院區安全庫存／回補目標，比對最近一次上傳的院區庫存報表。建議撥補量以 5 為單位無條件進位；批號依藥庫最近一次批號盤點、效期先出分配。</div>
           <div id="restock-panel-body" style="margin-top:10px"></div>
+        </div>
         </div>
       </div>
     </div>
@@ -5953,6 +5963,49 @@ async function refreshMasterTabBadge(count, labCount, manualCount, staffCount){
   }
 }
 
+/* ── 提醒中心版面：有事的分組展開、沒事的收成一行 ── */
+const RM_PANELS = [
+  ['A','tallychk','盤點對不上'],['A','crecon','院區對帳'],['A','lotuse','待確認的耗用批號'],['A','mrmis','月報表對不上'],
+  ['B','hissetup','待設定批號'],['B','lotempty','批號用完待停用'],['B','staffcampus','員工院區待登記'],['B','manualedit','手動修改待確認'],['B','labform','待收檢驗單'],
+  ['C','packexp','冷凍片快到期'],['C','multilot','同品項多批號'],['C','restock','撥補建議']
+];
+let rmOkOpen = false, rmLayoutTimer = null, rmObserved = false;
+function rmToggleOk(){ rmOkOpen = !rmOkOpen; rmLayout(); }
+function rmLayoutSoon(){ clearTimeout(rmLayoutTimer); rmLayoutTimer = setTimeout(rmLayout, 120); }
+function rmLayout(){
+  const root = document.getElementById('master-panel-reminders'); if(!root) return;
+  if(!rmObserved){
+    rmObserved = true;
+    const mo = new MutationObserver(rmLayoutSoon);
+    RM_PANELS.forEach(([, id])=>{ const el = document.getElementById(id+'-panel'); if(el) mo.observe(el, { childList:true, subtree:true, characterData:true, attributes:true, attributeFilter:['style'] }); });
+  }
+  const chips = [], okNames = [], pend = [];
+  const gb = g => document.querySelector('#rm-g'+g+' .rm-gb');
+  const put = (el, box) => { if(el.parentNode !== box) box.appendChild(el); };
+  RM_PANELS.forEach(([g, id, name])=>{
+    const el = document.getElementById(id+'-panel'); if(!el) return;
+    if(el.style.display==='none'){ put(el, document.getElementById('rm-stash')); return; }  // 這個帳號看不到的
+    const n = parseInt(((document.getElementById(id+'-count-badge')||{}).textContent||'').replace(/[^\d]/g,'')) || 0;
+    const body = document.getElementById(id+'-panel-body'), bt = body ? body.textContent : '';
+    if(id==='restock'){ put(el, gb(g)); if(n) chips.push([g, id, name, n]); return; }  // 撥補建議是工具，一直放著
+    if(n > 0){ put(el, gb(g)); chips.push([g, id, name, n]); }
+    else { put(el, document.getElementById('rm-ok-body')); (/檢查中|載入中|計算中/.test(bt) && !bt.replace(/檢查中\.*|載入中\.*|計算中\.*/g,'').trim() ? pend : okNames).push(name); }
+  });
+  // 照固定順序排
+  [...['A','B','C'].map(gb), document.getElementById('rm-ok-body')].forEach(box=>{
+    const want = RM_PANELS.map(([, id])=>document.getElementById(id+'-panel')).filter(el=>el && el.parentNode===box);
+    if(want.some((el,i)=>box.children[i]!==el)) want.forEach(el=>box.appendChild(el));
+  });
+  ['A','B','C'].forEach(g=>{ document.getElementById('rm-g'+g).style.display = gb(g).children.length ? '' : 'none'; });
+  const sum = document.getElementById('rm-summary');
+  sum.innerHTML = (chips.length ? chips.map(([g, id, name, n])=>`<span onclick="document.getElementById('${id}-panel').scrollIntoView({behavior:'smooth',block:'start'})" style="cursor:pointer;font-size:13px;padding:4px 10px;border-radius:8px;background:${g==='A'?'#FDECEC':'#FFF4E0'};color:${g==='A'?'#A32D2D':'#8A5A12'}">${name} <b>${n}</b></span>`).join('')
+    : (pend.length ? '' : '<span style="font-size:14px;color:#3B6D11">✓ 目前沒有待處理的事項</span>'))
+    + (pend.length ? `<span style="font-size:12px;color:#aaa">檢查中：${pend.join('、')}…</span>` : '');
+  const ok = document.getElementById('rm-ok');
+  ok.style.display = okNames.length ? '' : 'none';
+  document.getElementById('rm-ok-line').innerHTML = `✓ 沒有待處理：${okNames.join('、')}　<span style="color:#999">${rmOkOpen?'▲ 收起':'▼ 展開看'}</span>`;
+  document.getElementById('rm-ok-body').style.display = rmOkOpen ? '' : 'none';
+}
 function goMasterReminders(){
   showTab('master');
   switchMasterSub('reminders');
@@ -9982,6 +10035,7 @@ function switchMasterSub(tab){
     renderPackExpPanel();
     renderMultiLotPanel();
     renderRestockPanel();
+    rmLayout();
   }
 }
 
