@@ -10860,7 +10860,9 @@ async function _fetchCampusRecon(force){
     const T0 = [...full].reverse().find(d=>d<T1);
     if(!T0 || shiftDate(T0,1) < firstDay) continue;
     const q0 = lotQ[pc+'|'+T0] || {}, q1 = lotQ[pc+'|'+T1] || {};
-    const lots = [...new Set([...Object.keys(q0), ...Object.keys(q1), ...Object.keys(used).filter(k=>k.startsWith(pc+'|')).map(k=>k.slice(pc.length+1))])];
+    // 批號固定排序：照批號後面的日期（效期）由早到晚，同樣再照批號
+    const lotKey = l => { const m = String(l).match(/_(\d{6,8})/); return (m ? m[1].padStart(8,'0') : '99999999') + '|' + l; };
+    const lots = [...new Set([...Object.keys(q0), ...Object.keys(q1), ...Object.keys(used).filter(k=>k.startsWith(pc+'|')).map(k=>k.slice(pc.length+1))])].sort((a,b)=>lotKey(a).localeCompare(lotKey(b)));
     const rows = lots.map(lot=>{
       const u = (used[pc+'|'+lot]||[]).filter(x=>x.d>T0 && x.d<=T1).reduce((a,x)=>a+x.q,0);
       const a0 = q0[lot]||0, a1 = q1[lot]||0, raw = Math.round((a1-(a0-u))*100)/100;
@@ -10885,7 +10887,7 @@ async function _fetchCampusRecon(force){
   const okSet = new Set(await frGet('recon_ok', []) || []);
   list.forEach(x=>{ x.key = [x.campus, x.code8, x.T0, x.T1, x.rows.map(r=>`${r.lot}:${r.a0}/${r.u}/${r.a1}`).join(',')].join('|'); });
   for(let i=list.length-1; i>=0; i--) if(okSet.has(list[i].key)) list.splice(i,1);
-  list.sort((a,b)=>b.T1.localeCompare(a.T1) || a.name.localeCompare(b.name));
+  list.sort((a,b)=>b.T1.localeCompare(a.T1) || a.name.localeCompare(b.name) || (a.campus==='dl'?0:1)-(b.campus==='dl'?0:1));  // 同品項：斗六在前
   campusReconCache = { list, badge: list.length };  // 灰色的也要跳，按「確認沒問題」才消失 campusReconAt = Date.now();
   return campusReconCache;
 }
@@ -10903,13 +10905,13 @@ async function renderCampusReconPanel(){
   const md = d => `${+d.slice(5,7)}/${+d.slice(8,10)}`;
   const tag = { swap:['疑似盤錯批號','#FDECEC','#A32D2D'], short:['數量少了','#FFF4E0','#8A5A12'], nowin:['可能是住院用的','#F2F2F2','#666'], xfer:['撥補換批','#F2F2F2','#666'] };
   body.innerHTML = `<div class="tbl-wrap"><table data-nosort style="font-size:15px">
-    <thead><tr><th class="c">院區</th><th>品項</th><th>批號對帳</th><th>判斷</th></tr></thead>
+    <thead><tr><th class="c">院區</th><th style="width:28%">品項</th><th>批號對帳</th><th style="width:190px">判斷</th></tr></thead>
     <tbody>${list.map(x=>{ const t = tag[x.kind]; return `<tr>
       <td class="c" style="vertical-align:top;white-space:nowrap">${x.campus==='dl'?'斗六':'虎尾'}</td>
       <td style="vertical-align:top">${frEscU(x.name)}<div style="font-size:12px;color:#999">${md(x.T0)} → ${md(x.T1)}</div></td>
-      <td style="font-size:14px;line-height:1.9;vertical-align:top">${x.rows.map(r=>`<div><span style="font-family:monospace">${frEscU(r.lot)}</span>　${md(x.T0)} 盤 ${r.a0}${r.xfer>0?` ＋ 藥庫撥來 ${r.xfer}`:r.xfer<0?` − 收回藥庫 ${-r.xfer}`:''} − 打掉 ${r.u} ＝ 應剩 <b>${r.exp}</b>，${md(x.T1)} 盤到 <b>${r.a1}</b> ${r.diff?`<span style="color:${r.diff<0?'#A32D2D':'#1B3A6B'}">（${r.diff>0?'多':'少'} ${Math.abs(r.diff)}）</span>`:'<span style="color:#3B6D11">✔</span>'}${r.nowin?`<div style="font-size:12px;color:#999;margin-left:4px">　這段期間沒有窗口（住院等）的耗用 ${r.nowin} 支${-r.diff>r.nowin?`，其中 ${r.nowin} 支可能是住院用的`:''}</div>`:''}</div>`).join('')}</td>
+      <td style="font-size:14px;line-height:1.9;vertical-align:top">${x.rows.map((r,i)=>`<div style="${i?'margin-top:6px;':''}"><div style="font-family:monospace;font-weight:600;line-height:1.5">${frEscU(r.lot)}</div>${md(x.T0)} 盤 ${r.a0}${r.xfer>0?` ＋ 藥庫撥來 ${r.xfer}`:r.xfer<0?` − 收回藥庫 ${-r.xfer}`:''} − 打掉 ${r.u} ＝ 應剩 <b>${r.exp}</b><br>${md(x.T1)} 盤到 <b>${r.a1}</b> ${r.diff?`<span style="color:${r.diff<0?'#A32D2D':'#1B3A6B'}">（${r.diff>0?'多':'少'} ${Math.abs(r.diff)}）</span>`:'<span style="color:#3B6D11">✔</span>'}${r.nowin?`<div style="font-size:12px;color:#999;margin-left:4px">　這段期間沒有窗口（住院等）的耗用 ${r.nowin} 支${-r.diff>r.nowin?`，其中 ${r.nowin} 支可能是住院用的`:''}</div>`:''}</div>`).join('')}</td>
       <td style="vertical-align:top;font-size:14px;line-height:1.7"><span style="background:${t[1]};color:${t[2]};padding:1px 8px;border-radius:6px;font-size:12px;font-weight:600">${t[0]}</span>
-        <div>${x.kind==='swap' ? `請${x.campus==='dl'?'斗六':'虎尾'}覆盤批號，<br>或查耗用有沒有記錯批號` : x.kind==='nowin' ? '<span style="color:#999">少的數量等於沒有窗口的耗用，<br>多半不是錯，確認後按下面按鈕</span>' : x.kind==='xfer' ? '<span style="color:#999">跟藥庫盤點的增減對得上，<br>多半不是錯，確認後按下面按鈕</span>' : `請${x.campus==='dl'?'斗六':'虎尾'}覆盤，<br>或查有沒有漏記耗用`}</div>
+        <div>${x.kind==='swap' ? `請${x.campus==='dl'?'斗六':'虎尾'}覆盤批號，<br>或查耗用有沒有記錯批號` : x.kind==='nowin' ? '<span style="color:#999">少的數量等於沒有窗口的耗用，<br>多半不是錯，<br>確認後按下面按鈕</span>' : x.kind==='xfer' ? '<span style="color:#999">跟藥庫盤點的增減對得上，<br>多半不是錯，<br>確認後按下面按鈕</span>' : `請${x.campus==='dl'?'斗六':'虎尾'}覆盤，<br>或查有沒有漏記耗用`}</div>
         <button class="btn btn-sm" style="font-size:13px;margin-top:6px" onclick="reconOk('${encodeURIComponent(x.key)}')">確認沒問題</button></td></tr>`; }).join('')}</tbody></table></div>
     <div style="font-size:12px;color:#999;margin-top:4px;line-height:1.7">確認過沒問題：按「確認沒問題」就不再列出（之後數字有變會再出現）。<br>只比每瓶 1 劑的品項。數量只有變多（多半是撥補進來）不列出。<br>撥補沒有紀錄，用藥庫同一天的批號盤點推算；藥庫那兩天都有盤點才算得出來。<br>耗用要上傳後才比；有批號×院區資料之前的日子不比。</div>`;
 }
