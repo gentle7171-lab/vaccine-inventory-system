@@ -3397,7 +3397,8 @@ input[type=number]{-moz-appearance:textfield}
         <div id="fr-body"></div>
       </div>
       <div id="master-panel-reminders" style="display:none">
-        <div id="rm-summary" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px;min-height:28px"></div>
+        <div id="rm-summary" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px;min-height:28px"></div>
+        <div style="font-size:12px;color:#999;margin-bottom:14px">名詞：<b style="color:#666">實品</b>＝盤點數量・<b style="color:#666">系統帳</b>＝月報表算出來的結存・<b style="color:#666">NIIS 帳</b>＝NIIS 結存・<b style="color:#666">耗用</b>＝上傳的耗用報表</div>
         <div id="rm-gA" style="display:none"><div style="font-size:13px;font-weight:600;color:#888;margin:2px 0 8px">帳對不上（每天看）</div><div class="rm-gb"></div></div>
         <div id="rm-gB" style="display:none"><div style="font-size:13px;font-weight:600;color:#888;margin:6px 0 8px">批號與登記</div><div class="rm-gb"></div></div>
         <div id="rm-gC" style="display:none"><div style="font-size:13px;font-weight:600;color:#888;margin:6px 0 8px">冰箱與撥補</div><div class="rm-gb"></div></div>
@@ -3421,7 +3422,7 @@ input[type=number]{-moz-appearance:textfield}
           <div id="packexp-panel-body" style="margin-top:10px"></div>
         </div>
 
-        <div id="lotuse-panel" style="display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
+        <div id="lotuse-panel" data-retired="1" style="display:none !important;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
           <div style="font-size:15px;font-weight:600;color:#1B3A6B">💉 待確認的耗用批號 <span id="lotuse-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
           <div style="font-size:12px;color:#999;margin-top:4px">最近 14 天：院區打的批號，在「打之前那次盤點」是 0 或沒有。院區平常沒盤的品項（例如由藥庫發的）不檢查。</div>
           <div id="lotuse-panel-body" style="margin-top:10px"></div>
@@ -3429,19 +3430,19 @@ input[type=number]{-moz-appearance:textfield}
 
         <div id="crecon-panel" style="display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
           <div style="font-size:15px;font-weight:600;color:#1B3A6B">🏥 院區對帳 <span id="crecon-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
-          <div style="font-size:12px;color:#999;margin-top:4px">斗六、虎尾各自：前一次盤點 − 中間這個院區打掉的，跟這次盤點比。</div>
+          <div style="font-size:12px;color:#999;margin-top:4px">比：斗六、虎尾各自的實品 vs（前一次盤點 ± 藥庫撥補 − 這段期間院區耗用）。</div>
           <div id="crecon-panel-body" style="margin-top:10px"></div>
         </div>
 
         <div id="tallychk-panel" style="display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
-          <div style="font-size:15px;font-weight:600;color:#1B3A6B">🔍 盤點對不上 <span id="tallychk-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
+          <div style="font-size:15px;font-weight:600;color:#1B3A6B">🔍 全院對帳 <span id="tallychk-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
           <div style="font-size:12px;color:#999;margin-top:4px" id="tallychk-sub"></div>
           <div id="tallychk-panel-body" style="margin-top:10px"></div>
         </div>
 
         <div id="mrmis-panel" style="display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
-          <div style="font-size:15px;font-weight:600;color:#1B3A6B">📊 月報表對不上 <span id="mrmis-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
-          <div style="font-size:12px;color:#999;margin-top:4px">這個月（和還沒存結存的上個月）：系統結存跟 NIIS 最後一次結存，在同一天比對不一樣的批號。</div>
+          <div style="font-size:15px;font-weight:600;color:#1B3A6B">📊 NIIS 對帳 <span id="mrmis-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
+          <div style="font-size:12px;color:#999;margin-top:4px">比：系統帳 vs NIIS 帳，在 NIIS 最後一次結存那天比。範圍：這個月，和還沒存結存的上個月。</div>
           <div id="mrmis-panel-body" style="margin-top:10px"></div>
         </div>
 
@@ -5911,7 +5912,7 @@ async function refreshMasterTabBadge(count, labCount, manualCount, staffCount){
       Promise.all([
         v(async()=>(await fetchMrMismatch()).length, 0),
         v(async()=>(await fetchTallyCheck()).badge, 0),
-        v(async()=>(await fetchLotUsagePending()).length, 0),
+        v(async()=>0, 0),
         v(async()=>(await fetchCampusRecon()).badge, 0)
       ]).then(([a,b,c,d])=>{ masterBadgeMrMis = a; masterBadgeTally = b; masterBadgeLotUse = c; masterBadgeRecon = d; refreshMasterTabBadge(masterBadgeHis); });
     }
@@ -5936,10 +5937,9 @@ async function refreshMasterTabBadge(count, labCount, manualCount, staffCount){
   if(masterBadgeLab) parts.push(`🧾 待收檢驗單 <b>${masterBadgeLab}</b> 筆：有耗用但檢驗單還沒標記收齊`);
   if(masterBadgeStaff) parts.push(`🏥 員工院區待登記 <b>${masterBadgeStaff}</b> 筆：員工品項的斗六／虎尾還沒登記`);
   if(masterBadgePackExp) parts.push(`❄️ 冷凍片快到期 <b>${masterBadgePackExp}</b> 片：2 個月內到期，請換掉`);
-  if(masterBadgeRecon) parts.push(`🏥 院區對帳 <b>${masterBadgeRecon}</b> 筆：院區盤點跟耗用對不上`);
-  if(masterBadgeLotUse) parts.push(`💉 待確認的耗用批號 <b>${masterBadgeLotUse}</b> 筆：院區打了沒在用的批號`);
-  if(masterBadgeTally) parts.push(`🔍 盤點對不上 <b>${masterBadgeTally}</b> 筆：盤點、NIIS、月報表數字不一樣`);
-  if(masterBadgeMrMis) parts.push(`📊 月報表對不上 <b>${masterBadgeMrMis}</b> 筆：系統結存跟 NIIS 結存不一樣`);
+  if(masterBadgeRecon) parts.push(`🏥 院區對帳 <b>${masterBadgeRecon}</b> 筆：院區實品跟耗用對不上`);
+  if(masterBadgeTally) parts.push(`🔍 全院對帳 <b>${masterBadgeTally}</b> 筆：全院實品跟系統帳不一樣`);
+  if(masterBadgeMrMis) parts.push(`📊 NIIS 對帳 <b>${masterBadgeMrMis}</b> 筆：系統帳跟 NIIS 帳不一樣`);
   if(masterBadgeLotEmpty) parts.push(`📦 批號已用完待停用 <b>${masterBadgeLotEmpty}</b> 筆：三個院區燈號都關了，確認後停用`);
   if(masterBadgeManual) parts.push(`✏️ 手動修改待確認 <b>${masterBadgeManual}</b> 筆：耗用數量改過，還沒確認醫療端已補帳／刪處方`);
   const subBadge = document.getElementById('mst-sub-remind-badge');
@@ -5963,9 +5963,18 @@ async function refreshMasterTabBadge(count, labCount, manualCount, staffCount){
   }
 }
 
+// 三個對帳共用的判斷標籤（同樣的意思用同樣的字）
+const RM_TAG = {
+  swap:['疑似盤錯批號','#FDECEC','#A32D2D'],
+  short:['實品少了','#FFF4E0','#8A5A12'],
+  over:['實品多了','#FFF4E0','#8A5A12'],
+  other:['批號沒建檔','#F2F2F2','#555'],
+  xfer:['撥補換批','#F2F2F2','#666'],
+  nowin:['可能是住院用的','#F2F2F2','#666']
+};
 /* ── 提醒中心版面：有事的分組展開、沒事的收成一行 ── */
 const RM_PANELS = [
-  ['A','tallychk','盤點對不上'],['A','crecon','院區對帳'],['A','lotuse','待確認的耗用批號'],['A','mrmis','月報表對不上'],
+  ['A','crecon','院區對帳'],['A','tallychk','全院對帳'],['A','mrmis','NIIS 對帳'],
   ['B','hissetup','待設定批號'],['B','lotempty','批號用完待停用'],['B','staffcampus','員工院區待登記'],['B','manualedit','手動修改待確認'],['B','labform','待收檢驗單'],
   ['C','packexp','冷凍片快到期'],['C','multilot','同品項多批號'],['C','restock','撥補建議']
 ];
@@ -6064,14 +6073,14 @@ async function renderMrMisPanel(){
   let list; try{ list = await fetchMrMismatch(true); }catch(e){ body.innerHTML = `<div style="color:#A32D2D;font-size:13px">檢查失敗：${e.message}</div>`; return; }
   document.getElementById('mrmis-count-badge').textContent = list.length ? `（${list.length}筆）` : '';
   masterBadgeMrMis = list.length; refreshMasterTabBadge(masterBadgeHis);
-  if(!list.length){ body.innerHTML = '<div style="padding:12px;text-align:center;color:#bbb;font-size:14px">目前沒有對不上的批號</div>'; return; }
+  if(!list.length){ body.innerHTML = '<div style="padding:12px;text-align:center;color:#bbb;font-size:14px">系統帳都跟 NIIS 帳一樣</div>'; return; }
   const md = d => `${+d.slice(5,7)}/${+d.slice(8,10)}`;
   body.innerHTML = `<div class="tbl-wrap"><table data-nosort style="font-size:15px">
-    <thead><tr><th>月份</th><th>品項</th><th>批號</th><th class="c">比對日期</th><th class="c">系統結存</th><th class="c">NIIS 結存</th><th class="c">差</th><th></th></tr></thead>
+    <thead><tr><th>月份</th><th>品項</th><th>批號</th><th class="c">比對日期</th><th class="c">系統帳</th><th class="c">NIIS 帳</th><th class="c">差</th><th></th></tr></thead>
     <tbody>${list.map(r=>{ const d = Math.round((r.sysAtNiis - r.niisLatest.vials)*100)/100;
       return `<tr><td>${+r.ym.slice(5,7)} 月</td><td>${r.name}</td><td style="font-family:monospace;font-size:14px">${r.lotNo}</td><td class="c">${md(r.niisLatest.date)}</td><td class="c">${r.sysAtNiis}</td><td class="c">${r.niisLatest.vials}</td><td class="c" style="font-weight:700;color:#A32D2D">${d>0?'+':''}${d}</td>
       <td><button class="btn btn-sm" style="font-size:13px" onclick="mrMisOpen('${r.ym}')">看月報表</button></td></tr>`; }).join('')}</tbody></table></div>
-    <div style="font-size:12px;color:#999;margin-top:4px">系統結存＝上月結存＋撥入－撥出－消耗，都算到 NIIS 那次結存的日期。常見原因：結存後才上傳那天的耗用（到 NIIS 申報輔助的橘色框補結存）。</div>`;
+    <div style="font-size:12px;color:#999;margin-top:4px">系統帳＝上月結存＋撥入－撥出－耗用，算到 NIIS 那次結存的日期。差＝系統帳 − NIIS 帳。常見原因：結存後才上傳那天的耗用（到 NIIS 申報輔助的橘色框補結存）。</div>`;
 }
 /* ══════════════ 盤點對不上：最近一次每個地點都有盤點的那天（下班後盤），批號盤點合計 vs NIIS 結存 vs 月報表結存 ══════════════ */
 let tallyChkCache = null, tallyChkAt = 0;
@@ -6126,20 +6135,23 @@ async function _fetchTallyCheck(force){
     const out = [], seen = new Set();
     rows.forEach(r=>{
       seen.add(r.lotNo);
-      if(r.sysAtDay===null || !r.niisAtDay || r.niisStale) return;
+      if(r.sysAtDay===null) return;
       const by = cnt[c8+'|'+r.lotNo+'|'+d] || {}, tally = Math.round(camps.reduce((a,c)=>a+(by[c]||0),0)*100)/100;
-      const niis = r.niisAtDay.vials, sys = r.sysAtDay;
-      if(Math.abs(tally-niis)<0.001 && Math.abs(tally-sys)<0.001) return;
-      out.push({ lotNo:r.lotNo, by, tally, niis, sys, niisDate:r.niisAtDay.date });
+      const sys = r.sysAtDay;
+      if(Math.abs(tally-sys)<0.001) return;
+      out.push({ lotNo:r.lotNo, by, tally, sys });
     });
     Object.keys(cnt).forEach(lk=>{
       const ps = lk.split('|'), dd = ps.pop(); if(dd!==d || ps[0]!==c8) return;
       const lot = ps.slice(1).join('|'); if(seen.has(lot)) return;
       const by = cnt[lk], tally = camps.reduce((a,c)=>a+(by[c]||0),0);
-      if(tally>0) out.push({ lotNo:lot, by, tally, niis:null, sys:null });
+      if(tally>0) out.push({ lotNo:lot, by, tally, sys:null });
     });
     return out;
   };
+  // 院區對帳已經列出的（同品項、同一天、同批號），這裡不重複列
+  let reconAll = []; try{ reconAll = (await fetchCampusRecon()).all || []; }catch(e){}
+  const inRecon = (c8, d, lot) => reconAll.some(x=>x.code8===c8 && x.T1===d && x.rows.some(r=>r.lot===lot && r.diff!==0));
   const list = [], skipped = [];
   for(const c8 of [...reportCodes]){
     if(!usual[c8]) continue;
@@ -6150,7 +6162,7 @@ async function _fetchTallyCheck(force){
       skipped.push({ name:nameOf[c8]||c8, lotNo:'', why: latestFull ? `${md(latestFull)} 耗用還沒上傳` : `最近 21 天沒有一天${need}都分批號盤齊` });
       continue;
     }
-    const d = days[0], mm = await mismatchesOn(c8, d);
+    const d = days[0], mm = (await mismatchesOn(c8, d)).filter(x=>!inRecon(c8, d, x.lotNo));
     if(!mm.length) continue;
     // D：前一個可比的日子是不是也對不上（同一個批號）
     let prevBad = new Set();
@@ -6163,31 +6175,29 @@ async function _fetchTallyCheck(force){
     };
     const lastTallyDay = campus => { const ds = Object.keys(tot).filter(k=>k.startsWith(c8+'|'+campus+'|')).map(k=>k.split('|').pop()).filter(x=>x<d).sort().reverse(); return ds[0] || null; };
     const used = new Set();
-    // A：一多一少、差數一樣、NIIS＝月報表 → 疑似盤錯批號
-    const swapable = mm.filter(x=>x.niis!==null && Math.abs(x.niis-x.sys)<0.001);
-    for(const over of swapable.filter(x=>x.tally>x.niis)){
-      const under = swapable.find(y=>!used.has(y.lotNo) && y!==over && Math.abs((y.niis-y.tally)-(over.tally-over.niis))<0.001);
+    // 一個批號多、一個批號少，差數一樣 → 疑似盤錯批號
+    const swapable = mm.filter(x=>x.sys!==null);
+    for(const over of swapable.filter(x=>x.tally>x.sys)){
+      const under = swapable.find(y=>!used.has(y.lotNo) && y!==over && Math.abs((y.sys-y.tally)-(over.tally-over.sys))<0.001);
       if(!under || used.has(over.lotNo)) continue;
       used.add(over.lotNo); used.add(under.lotNo);
-      const n = Math.round((over.tally-over.niis)*100)/100;
+      const n = Math.round((over.tally-over.sys)*100)/100;
       const who = camps.filter(c=>(over.by[c]||0)>0);
       const whoTxt = who.length===1 ? CAMPUS_LABEL[who[0]] : (who.map(c=>CAMPUS_LABEL[c]).join('或') || '');
       const pdC = who.length===1 ? who[0] : null;
       let prevLine = '';
       if(pdC){ const pd = lastTallyDay(pdC); if(pd) prevLine = `${CAMPUS_LABEL[pdC]}前一次（${md(pd)}）：${over.lotNo} ${(cnt[c8+'|'+over.lotNo+'|'+pd]||{})[pdC]||0}、${under.lotNo} ${(cnt[c8+'|'+under.lotNo+'|'+pd]||{})[pdC]||0}`; }
       list.push({ date:d, name:nameOf[c8]||c8, kind:'swap', lots:[over, under],
-        lines:[`${whoTxt?whoTxt+' ':''}${over.lotNo} 多 ${n}`, `${under.lotNo} 少 ${n}`, `實品問題，請${whoTxt||''}覆盤批號`],
+        lines:[`${over.lotNo} 實品多 ${n}`, `${under.lotNo} 實品少 ${n}`, `請${whoTxt||''}覆盤批號，或查耗用批號有沒有記錯`],
         prevLine, consec: (prevBad.has(over.lotNo) && prevBad.has(under.lotNo)) ? 2 : 1 });
     }
-    // B：其他對不上的批號，判斷是實品還是帳的問題
+    // 其他對不上的批號：實品比系統帳多或少
     mm.filter(x=>!used.has(x.lotNo)).forEach(x=>{
-      const f = v => Math.round(Math.abs(v)*100)/100, dir = v => v>0 ? '多' : '少';
+      const f = v => Math.round(Math.abs(v)*100)/100;
       let kind, lines;
-      if(x.niis===null){ kind = 'other'; lines = ['月報表沒有這個批號', '請確認批號有沒有建檔、盤點的批號有沒有打錯']; }
-      else if(Math.abs(x.niis-x.sys)<0.001){ kind = 'stock'; lines = [`盤點比帳${dir(x.tally-x.niis)} ${f(x.tally-x.niis)}`, 'NIIS＝月報表 → 實品問題，請覆盤']; }
-      else if(Math.abs(x.tally-x.sys)<0.001){ kind = 'book'; lines = [`NIIS ${dir(x.niis-x.tally)} ${f(x.niis-x.tally)}`, '盤點＝月報表 → 帳的問題，請查 NIIS 申報']; }
-      else if(Math.abs(x.tally-x.niis)<0.001){ kind = 'book'; lines = [`月報表 ${dir(x.sys-x.tally)} ${f(x.sys-x.tally)}`, '盤點＝NIIS → 帳的問題，請查耗用上傳或進出貨']; }
-      else { kind = 'both'; lines = [`NIIS ${dir(x.niis-x.tally)} ${f(x.niis-x.tally)}、月報表 ${dir(x.sys-x.tally)} ${f(x.sys-x.tally)}`, '三個都不一樣 → 先查帳，再覆盤']; }
+      if(x.sys===null){ kind = 'other'; lines = ['系統帳沒有這個批號', '請確認批號有沒有建檔、盤點的批號有沒有打錯']; }
+      else if(x.tally < x.sys){ kind = 'short'; lines = [`實品少 ${f(x.tally-x.sys)}`, '請覆盤，或查有沒有漏記耗用']; }
+      else { kind = 'over'; lines = [`實品多 ${f(x.tally-x.sys)}`, '請覆盤，或查有沒有多記耗用、漏記進貨']; }
       const p = prevTally(x.lotNo);
       const prevLine = p ? `前一次盤點（${md(p.d)}）：${camps.filter(c=>p.v[c]!==undefined).map(c=>`${CAMPUS_LABEL[c]} ${p.v[c]}`).join('、')}` : '';
       list.push({ date:d, name:nameOf[c8]||c8, kind, lots:[x], lines, prevLine, consec: prevBad.has(x.lotNo) ? 2 : 1 });
@@ -6207,19 +6217,18 @@ async function renderTallyChkPanel(){
   const { list, skipped, camps, badge } = res;
   const md = d => `${+d.slice(5,7)}/${+d.slice(8,10)}`;
   document.getElementById('tallychk-count-badge').textContent = list.length ? `（${list.length}筆）` : '';
-  document.getElementById('tallychk-sub').textContent = '每個品項用「耗用已上傳、平常有盤的地點都同一天分批號盤齊」的最近一天來比。';
+  document.getElementById('tallychk-sub').innerHTML = '比：全院實品（斗六＋虎尾＋藥庫）vs 系統帳。<br>每個品項用「耗用已上傳、平常有盤的地點都同一天分批號盤齊」的最近一天；院區對帳已經列出的批號，這裡不重複列。';
   masterBadgeTally = badge; refreshMasterTabBadge(masterBadgeHis);
   const v = x => (x===null||x===undefined) ? '<span style="color:#bbb">—</span>' : x;
-  const tag = { swap:['疑似盤錯批號','#FDECEC','#A32D2D'], stock:['實品問題','#FFF4E0','#8A5A12'], book:['帳的問題','#EEF2F8','#1B3A6B'], both:['帳和實品都要查','#FDECEC','#A32D2D'], other:['批號問題','#F2F2F2','#555'] };
+  const tag = RM_TAG;
   const stack = arr => arr.map(x=>`<div style="line-height:1.9">${x}</div>`).join('');
   let h = list.length ? `<div class="tbl-wrap"><table data-nosort style="font-size:15px">
-    <thead><tr><th class="c">盤點日</th><th>品項／批號</th><th class="c">盤點</th><th class="c">NIIS</th><th class="c">月報表</th><th>判斷</th></tr></thead>
+    <thead><tr><th class="c">盤點日</th><th>品項／批號</th><th class="c">實品</th><th class="c">系統帳</th><th>判斷</th></tr></thead>
     <tbody>${list.map(r=>{ const t = tag[r.kind];
       return `<tr style="${r.consec>=2?'background:#FFFBF0':''}">
       <td class="c" style="vertical-align:top">${md(r.date)}</td>
       <td style="vertical-align:top"><div style="line-height:1.9">${r.name}</div>${r.lots.map(x=>`<div style="font-family:monospace;font-size:13px;color:#555;line-height:1.9">${x.lotNo}</div><div style="font-size:11px;line-height:1.3;margin-bottom:4px">&nbsp;</div>`).join('')}</td>
       <td class="c" style="vertical-align:top;font-weight:700"><div style="line-height:1.9">&nbsp;</div>${r.lots.map(x=>`<div style="line-height:1.9">${x.tally}</div><div style="font-size:11px;font-weight:400;color:#999;line-height:1.3;margin-bottom:4px">${camps.filter(c=>x.by[c]).map(c=>`${CAMPUS_LABEL[c]} ${x.by[c]}`).join('・')||'沒盤到'}</div>`).join('')}</td>
-      <td class="c" style="vertical-align:top"><div style="line-height:1.9">&nbsp;</div>${r.lots.map(x=>`<div style="line-height:1.9">${v(x.niis)}</div><div style="font-size:11px;line-height:1.3;margin-bottom:4px">&nbsp;</div>`).join('')}</td>
       <td class="c" style="vertical-align:top"><div style="line-height:1.9">&nbsp;</div>${r.lots.map(x=>`<div style="line-height:1.9">${v(x.sys)}</div><div style="font-size:11px;line-height:1.3;margin-bottom:4px">&nbsp;</div>`).join('')}</td>
       <td style="vertical-align:top;font-size:14px;line-height:1.7">
         <span style="background:${t[1]};color:${t[2]};padding:1px 8px;border-radius:6px;font-size:12px;font-weight:600">${t[0]}</span>
@@ -6227,8 +6236,8 @@ async function renderTallyChkPanel(){
         ${r.lines.map(l=>`<div>${l}</div>`).join('')}
         ${r.prevLine?`<div style="font-size:12px;color:#999">${r.prevLine}</div>`:''}
       </td></tr>`; }).join('')}</tbody></table></div>
-    <div style="font-size:12px;color:#999;margin-top:6px;line-height:1.7">「第 1 天／連續 2 天以上」是對不上的天數，連續好幾天的排在最上面。<br>「盤點」下面的小字是各地點當天盤的數量。</div>`
-    : '<div style="padding:12px;text-align:center;color:#bbb;font-size:14px">有比到的品項都對得上</div>';
+    <div style="font-size:12px;color:#999;margin-top:6px;line-height:1.7">「第 1 天／連續 2 天以上」是對不上的天數，連續好幾天的排在最上面。<br>「實品」下面的小字是各地點當天盤的數量。</div>`
+    : '<div style="padding:12px;text-align:center;color:#bbb;font-size:14px">有比到的品項，實品都跟系統帳一樣</div>';
   if(skipped.length) h += `<details style="margin-top:10px"><summary style="cursor:pointer;font-size:13px;color:#666">這次沒比到的品項（${skipped.length}）</summary>
     <div style="font-size:13px;color:#666;margin-top:6px;line-height:1.8">${skipped.map(x=>`${x.name}${x.lotNo?`<span style="font-family:monospace;margin-left:6px">${x.lotNo}</span>`:''}：<span style="color:#999">${x.why}</span>`).join('<br>')}</div></details>`;
   body.innerHTML = h;
@@ -10030,7 +10039,6 @@ function switchMasterSub(tab){
     renderLotEmptyPanel();
     renderMrMisPanel();
     renderTallyChkPanel();
-    renderLotUsagePanel();
     renderCampusReconPanel();
     renderPackExpPanel();
     renderMultiLotPanel();
@@ -10748,7 +10756,7 @@ function showSuspiciousLotDialog(sus){
       <div style="font-weight:600">${md(x.date)} ${x.campus==='dl'?'斗六':'虎尾'}　${frEscU(x.name)}　<span style="font-family:monospace">${frEscU(x.lot_no)}</span>　${x.qty}</div>
       ${x.why.map(w=>`<div style="font-size:13px;color:#8A5A12">${w}</div>`).join('')}
       <div style="font-size:13px;color:#666">${x.campus==='dl'?'斗六':'虎尾'}目前在用：${x.using.length ? x.using.map(frEscU).join('、') : '（沒有其他批號）'}</div></div>`).join('')}
-    <div style="font-size:12px;color:#999;margin-top:8px">可能是線上藥師沒改批號，也可能是剛撥補過去、還沒盤點的新批號。<br>照樣寫入的話，會留在提醒中心「待確認的耗用批號」，用「批號更正」改好或按「沒問題」才會消失。</div></div>`;
+    <div style="font-size:12px;color:#999;margin-top:8px">可能是線上藥師沒改批號，也可能是剛撥補過去、還沒盤點的新批號。<br>批號錯了：先取消，改好報表再上傳；或照樣寫入，之後用「🔧 批號更正」改。<br>照樣寫入的話，院區盤點後「院區對帳」會再核對一次。</div></div>`;
   return appConfirm('', { title:`這些耗用的批號可能不對（${sus.length} 筆）`, html, okText:'照樣寫入', cancelText:'取消，先不寫入', kind:'confirm' });
 }
 function frEscU(x){ return String(x??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
@@ -10885,10 +10893,11 @@ async function _fetchCampusRecon(force){
   }
   // 按過「沒問題」的不再列出；同一段期間數字有變（例如重新盤點）會再出現
   const okSet = new Set(await frGet('recon_ok', []) || []);
+  const all = list.slice();
   list.forEach(x=>{ x.key = [x.campus, x.code8, x.T0, x.T1, x.rows.map(r=>`${r.lot}:${r.a0}/${r.u}/${r.a1}`).join(',')].join('|'); });
   for(let i=list.length-1; i>=0; i--) if(okSet.has(list[i].key)) list.splice(i,1);
   list.sort((a,b)=>b.T1.localeCompare(a.T1) || a.name.localeCompare(b.name) || (a.campus==='dl'?0:1)-(b.campus==='dl'?0:1));  // 同品項：斗六在前
-  campusReconCache = { list, badge: list.length };  // 灰色的也要跳，按「確認沒問題」才消失 campusReconAt = Date.now();
+  campusReconCache = { list, all, badge: list.length };  // 灰色的也要跳，按「確認沒問題」才消失 campusReconAt = Date.now();
   return campusReconCache;
 }
 async function renderCampusReconPanel(){
@@ -10903,15 +10912,15 @@ async function renderCampusReconPanel(){
   masterBadgeRecon = res.badge; refreshMasterTabBadge(masterBadgeHis);
   if(!list.length){ body.innerHTML = '<div style="padding:12px;text-align:center;color:#bbb;font-size:14px">斗六、虎尾各自對帳都對得上</div>'; return; }
   const md = d => `${+d.slice(5,7)}/${+d.slice(8,10)}`;
-  const tag = { swap:['疑似盤錯批號','#FDECEC','#A32D2D'], short:['數量少了','#FFF4E0','#8A5A12'], nowin:['可能是住院用的','#F2F2F2','#666'], xfer:['撥補換批','#F2F2F2','#666'] };
+  const tag = RM_TAG;
   body.innerHTML = `<div class="tbl-wrap"><table data-nosort style="font-size:15px">
     <thead><tr><th class="c">院區</th><th style="width:28%">品項</th><th>批號對帳</th><th style="width:190px">判斷</th></tr></thead>
     <tbody>${list.map(x=>{ const t = tag[x.kind]; return `<tr>
       <td class="c" style="vertical-align:top;white-space:nowrap">${x.campus==='dl'?'斗六':'虎尾'}</td>
       <td style="vertical-align:top">${frEscU(x.name)}<div style="font-size:12px;color:#999">${md(x.T0)} → ${md(x.T1)}</div></td>
-      <td style="font-size:14px;line-height:1.9;vertical-align:top">${x.rows.map((r,i)=>`<div style="${i?'margin-top:6px;':''}"><div style="font-family:monospace;font-weight:600;line-height:1.5">${frEscU(r.lot)}</div>${md(x.T0)} 盤 ${r.a0}${r.xfer>0?` ＋ 藥庫撥來 ${r.xfer}`:r.xfer<0?` − 收回藥庫 ${-r.xfer}`:''} − 打掉 ${r.u} ＝ 應剩 <b>${r.exp}</b><br>${md(x.T1)} 盤到 <b>${r.a1}</b> ${r.diff?`<span style="color:${r.diff<0?'#A32D2D':'#1B3A6B'}">（${r.diff>0?'多':'少'} ${Math.abs(r.diff)}）</span>`:'<span style="color:#3B6D11">✔</span>'}${r.nowin?`<div style="font-size:12px;color:#999;margin-left:4px">　這段期間沒有窗口（住院等）的耗用 ${r.nowin} 支${-r.diff>r.nowin?`，其中 ${r.nowin} 支可能是住院用的`:''}</div>`:''}</div>`).join('')}</td>
+      <td style="font-size:14px;line-height:1.9;vertical-align:top">${x.rows.map((r,i)=>`<div style="${i?'margin-top:6px;':''}"><div style="font-family:monospace;font-weight:600;line-height:1.5">${frEscU(r.lot)}</div>${md(x.T0)} 盤 ${r.a0}${r.xfer>0?` ＋ 藥庫撥來 ${r.xfer}`:r.xfer<0?` − 收回藥庫 ${-r.xfer}`:''} − 打掉 ${r.u} ＝ 應剩 <b>${r.exp}</b><br>${md(x.T1)} 盤到 <b>${r.a1}</b> ${r.diff?`<span style="color:${r.diff<0?'#A32D2D':'#1B3A6B'}">（實品${r.diff>0?'多':'少'} ${Math.abs(r.diff)}）</span>`:'<span style="color:#3B6D11">✔</span>'}${r.nowin?`<div style="font-size:12px;color:#999;margin-left:4px">　這段期間沒有窗口（住院等）的耗用 ${r.nowin} 支${-r.diff>r.nowin?`，其中 ${r.nowin} 支可能是住院用的`:''}</div>`:''}</div>`).join('')}</td>
       <td style="vertical-align:top;font-size:14px;line-height:1.7"><span style="background:${t[1]};color:${t[2]};padding:1px 8px;border-radius:6px;font-size:12px;font-weight:600">${t[0]}</span>
-        <div>${x.kind==='swap' ? `請${x.campus==='dl'?'斗六':'虎尾'}覆盤批號，<br>或查耗用有沒有記錯批號` : x.kind==='nowin' ? '<span style="color:#999">少的數量等於沒有窗口的耗用，<br>多半不是錯，<br>確認後按下面按鈕</span>' : x.kind==='xfer' ? '<span style="color:#999">跟藥庫盤點的增減對得上，<br>多半不是錯，<br>確認後按下面按鈕</span>' : `請${x.campus==='dl'?'斗六':'虎尾'}覆盤，<br>或查有沒有漏記耗用`}</div>
+        <div>${x.kind==='swap' ? `請${x.campus==='dl'?'斗六':'虎尾'}覆盤批號，<br>或查耗用批號有沒有記錯` : x.kind==='nowin' ? '<span style="color:#999">少的數量等於沒有窗口的耗用，<br>多半不是錯，<br>確認後按下面按鈕</span>' : x.kind==='xfer' ? '<span style="color:#999">跟藥庫盤點的增減對得上，<br>多半不是錯，<br>確認後按下面按鈕</span>' : `請${x.campus==='dl'?'斗六':'虎尾'}覆盤，<br>或查有沒有漏記耗用`}</div>
         <button class="btn btn-sm" style="font-size:13px;margin-top:6px" onclick="reconOk('${encodeURIComponent(x.key)}')">確認沒問題</button></td></tr>`; }).join('')}</tbody></table></div>
     <div style="font-size:12px;color:#999;margin-top:4px;line-height:1.7">確認過沒問題：按「確認沒問題」就不再列出（之後數字有變會再出現）。<br>只比每瓶 1 劑的品項。數量只有變多（多半是撥補進來）不列出。<br>撥補沒有紀錄，用藥庫同一天的批號盤點推算；藥庫那兩天都有盤點才算得出來。<br>耗用要上傳後才比；有批號×院區資料之前的日子不比。</div>`;
 }
