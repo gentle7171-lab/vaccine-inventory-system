@@ -4158,6 +4158,27 @@ if (typeof supabase === 'undefined') {
 const SUPABASE_URL = 'https://ueudlkqndpctykdujsxt.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVldWRsa3FuZHBjdHlrZHVqc3h0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI3OTE2MDMsImV4cCI6MjA5ODM2NzYwM30.gVT23QDczazzXyDmVqTR-05l_DB-vo0by9rz19xQEFI';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// 提醒即時更新：盤點、耗用、庫存、申報等資料一有寫入，就清掉提醒的快取、幾秒後重算紅色數字
+const REMIND_TABLES = new Set(['tally_records','tally_lot_records','usage_uploads','usage_lot_campus','usage_campus','usage_manual_edits','stock_uploads','warehouse_transactions','niis_declare_log','lot_monthly_closing','monthly_report_manual','lot_details','vaccine_master','lab_form_checks']);
+let remindTimer = null, remindLastAt = 0;
+function remindClearCaches(){
+  try{ mrSilentClear(); }catch(e){}
+  mrMisCache = null; tallyChkCache = null; lotUsageCache = null; campusReconCache = null;
+}
+function remindRefreshSoon(ms){
+  clearTimeout(remindTimer);
+  remindTimer = setTimeout(()=>{
+    if(!me || !(me.role==='admin' || me.role==='warehouse')) return;
+    remindClearCaches(); remindLastAt = Date.now(); refreshMasterTabBadge();
+  }, ms==null ? 2500 : ms);
+}
+{ const _from = sb.from.bind(sb);
+  sb.from = t => { const b = _from(t);
+    if(REMIND_TABLES.has(t)) ['insert','update','upsert','delete'].forEach(m=>{ const o = b[m]; if(typeof o==='function') b[m] = function(...a){ remindRefreshSoon(); return o.apply(this, a); }; });
+    return b; }; }
+// 別台電腦（例如藥師）盤點、上傳的資料：回到這個畫面、或每 5 分鐘，重新算一次
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible' && Date.now()-remindLastAt > 60000) remindRefreshSoon(0); });
+setInterval(()=>{ if(document.visibilityState==='visible') remindRefreshSoon(0); }, 5*60000);
 
 let me = null;
 let currentSubtab = 0;
@@ -10654,6 +10675,11 @@ async function findSuspiciousLotUsage(entries){
       if(prevD){
         if(!(byDate[prevD][e.lot_no] > 0)) why.push(e.lot_no in byDate[prevD] ? `${lab(e.campus)}這個批號 ${md(prevD)} 盤點是 0` : `${lab(e.campus)} ${md(prevD)} 盤點沒有這個批號`);
       } else if(!L[e.campus]) why.push(`${lab(e.campus)}沒有在用這個批號（燈號沒開）`);
+      // 前一次盤點沒有，但現在燈號有開、或打完後的下一次盤點有這個批號 → 多半是盤點後才撥過去的新批號，不跳
+      if(prevD && why.length){
+        const nextD = Object.keys(byDate).filter(d=>d>=e.date).sort()[0];
+        if(L[e.campus] || (nextD && byDate[nextD][e.lot_no] > 0)) why.length = 0;
+      }
     }
     if(!why.length) return;
     // 這個院區目前在用的批號（燈號有開的）
@@ -10722,14 +10748,16 @@ function fetchCampusRecon(force){ return oneAtATime('fetchCampusRecon', ()=>_fet
 async function _fetchCampusRecon(force){
   if(!force && campusReconCache && Date.now()-campusReconAt < 60000) return campusReconCache;
   const today = todayStr(), from = shiftDate(today, -21);
-  const [{ data: tr }, { data: tl }, { data: vm }, { data: ulc }, { data: up }, { data: first }] = await Promise.all([
+  const [{ data: tr }, { data: tlAll }, { data: vm }, { data: ulc }, { data: up }, { data: first }, { data: wtxs }] = await Promise.all([
     fetchAllRows(()=>sb.from('tally_records').select('campus,drug_code8,tally_date,tally_qty').in('campus',['dl','hw']).gte('tally_date', from).order('tally_date')),
-    fetchAllRows(()=>sb.from('tally_lot_records').select('campus,drug_code8,lot_no,tally_date,qty').in('campus',['dl','hw']).gte('tally_date', from).order('tally_date')),
+    fetchAllRows(()=>sb.from('tally_lot_records').select('campus,drug_code8,lot_no,tally_date,qty').in('campus',['dl','hw','wh']).gte('tally_date', from).order('tally_date')),
     sb.from('vaccine_master').select('drug_code8,alias_of,tally_name,doses_per_vial,niis_declare_timing'),
     fetchAllRows(()=>sb.from('usage_lot_campus').select('upload_date,drug_code8,lot_no,campus,qty').gte('upload_date', from).order('upload_date')),
     fetchAllRows(()=>sb.from('usage_uploads').select('upload_date,drug_code8').gte('upload_date', from).order('upload_date')),
-    sb.from('usage_lot_campus').select('upload_date').order('upload_date').limit(1)
+    sb.from('usage_lot_campus').select('upload_date').order('upload_date').limit(1),
+    fetchAllRows(()=>sb.from('warehouse_transactions').select('drug_code8,lot_no,tx_date,direction,reason,qty').eq('campus','wh').gt('tx_date', from).order('tx_date'))
   ]);
+  const tl = (tlAll||[]).filter(t=>t.campus!=='wh');
   const firstDay = (first||[])[0] && first[0].upload_date;
   if(!firstDay){ campusReconCache = { list:[] }; campusReconAt = Date.now(); return campusReconCache; }
   const canon = {}, info = {}; (vm||[]).forEach(v=>{ canon[v.drug_code8] = v.alias_of || v.drug_code8; info[v.drug_code8] = v; });
@@ -10740,6 +10768,15 @@ async function _fetchCampusRecon(force){
   const tot = {}, lotQ = {}, lotSum = {};
   (tr||[]).forEach(t=>{ const k = t.campus+'|'+cc(t.drug_code8)+'|'+t.tally_date; tot[k] = (tot[k]||0)+Number(t.tally_qty||0); });
   (tl||[]).forEach(t=>{ const k = t.campus+'|'+cc(t.drug_code8)+'|'+t.tally_date; lotSum[k] = (lotSum[k]||0)+Number(t.qty||0); ((lotQ[k] = lotQ[k]||{})[t.lot_no] = (lotQ[k][t.lot_no]||0)+Number(t.qty||0)); });
+  // 藥庫批號盤點：用來看院區多的／少的是不是藥庫撥過去或收回來的（系統沒有撥補紀錄）
+  const whQ = {}; (tlAll||[]).filter(t=>t.campus==='wh').forEach(t=>{ const k = cc(t.drug_code8)+'|'+t.tally_date; ((whQ[k] = whQ[k]||{})[t.lot_no] = (whQ[k][t.lot_no]||0)+Number(t.qty||0)); });
+  // 藥庫在 (T0, T1] 這段期間，扣掉進貨／退貨／扣帳後的批號變動；負數＝撥出去，正數＝收回來。藥庫兩天都要有盤點才算
+  const whMove = (c8, lot, T0, T1) => {
+    const a = whQ[c8+'|'+T0], b = whQ[c8+'|'+T1]; if(!a || !b) return 0;
+    const io = (wtxs||[]).filter(x=>cc(x.drug_code8)===c8 && x.lot_no===lot && x.tx_date>T0 && x.tx_date<=T1 && x.reason!=='correction')
+      .reduce((s,x)=>s + (x.direction==='in' ? 1 : -1)*Number(x.qty||0), 0);
+    return Math.round(((b[lot]||0) - (a[lot]||0) - io)*100)/100;
+  };
   // 沒有窗口（住院等）的耗用不算給任何院區，只拿來解釋院區少掉的數量
   const used = {}, unassigned = {};
   (ulc||[]).forEach(u=>{
@@ -10765,21 +10802,26 @@ async function _fetchCampusRecon(force){
     const lots = [...new Set([...Object.keys(q0), ...Object.keys(q1), ...Object.keys(used).filter(k=>k.startsWith(pc+'|')).map(k=>k.slice(pc.length+1))])];
     const rows = lots.map(lot=>{
       const u = (used[pc+'|'+lot]||[]).filter(x=>x.d>T0 && x.d<=T1).reduce((a,x)=>a+x.q,0);
-      const a0 = q0[lot]||0, a1 = q1[lot]||0, exp = a0 - u, diff = Math.round((a1-exp)*100)/100;
-      return { lot, a0, u, exp, a1, diff };
-    }).filter(r=>r.diff!==0);
+      const a0 = q0[lot]||0, a1 = q1[lot]||0, raw = Math.round((a1-(a0-u))*100)/100;
+      // 院區多的＝藥庫少的（撥過來）、院區少的＝藥庫多的（收回去）→ 算撥補，不算錯
+      const wm = raw ? whMove(c8, lot, T0, T1) : 0;
+      const xfer = (raw>0 && wm<0) ? Math.min(raw, -wm) : (raw<0 && wm>0) ? -Math.min(-raw, wm) : 0;
+      const exp = Math.round((a0 + xfer - u)*100)/100, diff = Math.round((a1-exp)*100)/100;
+      return { lot, a0, u, xfer, exp, a1, raw, diff };
+    }).filter(r=>r.raw!==0);
     if(!rows.length) continue;
+    if(!rows.some(r=>r.raw<0)) continue; // 只有變多：多半是撥補進來，不算錯
     const neg = rows.filter(r=>r.diff<0), pos = rows.filter(r=>r.diff>0);
-    if(!neg.length) continue; // 只有變多：多半是撥補進來，不算錯
+    if(!neg.length){ list.push({ campus, code8:c8, name:(info[c8]&&info[c8].tally_name)||c8, T0, T1, rows, kind:'xfer' }); continue; } // 全部是藥庫撥補換批
     // 沒有窗口（未分院區）的耗用：拿來解釋少掉的數量
     neg.forEach(r=>{ r.nowin = (unassigned[c8+'|'+r.lot]||[]).filter(x=>x.d>T0 && x.d<=T1).reduce((a,x)=>a+x.q,0); });
-    const net = rows.reduce((a,r)=>a+r.diff,0);
+    const net = rows.reduce((a,r)=>a+r.diff,0);  // 撥補已經算進去了
     let kind = (pos.length && Math.abs(net)<0.001) ? 'swap' : 'short';
     if(kind==='short' && neg.every(r=>r.nowin>0 && -r.diff <= r.nowin + 0.001)) kind = 'nowin';  // 少的全部可能是住院用的：只註明、不算錯
     list.push({ campus, code8:c8, name:(info[c8]&&info[c8].tally_name)||c8, T0, T1, rows, kind });
   }
   list.sort((a,b)=>b.T1.localeCompare(a.T1) || a.name.localeCompare(b.name));
-  campusReconCache = { list, badge: list.filter(x=>x.kind!=='nowin').length }; campusReconAt = Date.now();
+  campusReconCache = { list, badge: list.filter(x=>x.kind!=='nowin' && x.kind!=='xfer').length }; campusReconAt = Date.now();
   return campusReconCache;
 }
 async function renderCampusReconPanel(){
@@ -10794,16 +10836,16 @@ async function renderCampusReconPanel(){
   masterBadgeRecon = res.badge; refreshMasterTabBadge(masterBadgeHis);
   if(!list.length){ body.innerHTML = '<div style="padding:12px;text-align:center;color:#bbb;font-size:14px">斗六、虎尾各自對帳都對得上</div>'; return; }
   const md = d => `${+d.slice(5,7)}/${+d.slice(8,10)}`;
-  const tag = { swap:['疑似盤錯批號','#FDECEC','#A32D2D'], short:['數量少了','#FFF4E0','#8A5A12'], nowin:['可能是住院用的','#F2F2F2','#666'] };
+  const tag = { swap:['疑似盤錯批號','#FDECEC','#A32D2D'], short:['數量少了','#FFF4E0','#8A5A12'], nowin:['可能是住院用的','#F2F2F2','#666'], xfer:['撥補換批','#F2F2F2','#666'] };
   body.innerHTML = `<div class="tbl-wrap"><table data-nosort style="font-size:15px">
     <thead><tr><th class="c">院區</th><th>品項</th><th>批號對帳</th><th>判斷</th></tr></thead>
     <tbody>${list.map(x=>{ const t = tag[x.kind]; return `<tr>
       <td class="c" style="vertical-align:top;white-space:nowrap">${x.campus==='dl'?'斗六':'虎尾'}</td>
       <td style="vertical-align:top">${frEscU(x.name)}<div style="font-size:12px;color:#999">${md(x.T0)} → ${md(x.T1)}</div></td>
-      <td style="font-size:14px;line-height:1.9;vertical-align:top">${x.rows.map(r=>`<div><span style="font-family:monospace">${frEscU(r.lot)}</span>　${md(x.T0)} 盤 ${r.a0} − 打掉 ${r.u} ＝ 應剩 <b>${r.exp}</b>，${md(x.T1)} 盤到 <b>${r.a1}</b> <span style="color:${r.diff<0?'#A32D2D':'#1B3A6B'}">（${r.diff>0?'多':'少'} ${Math.abs(r.diff)}）</span>${r.nowin?`<div style="font-size:12px;color:#999;margin-left:4px">　這段期間沒有窗口（住院等）的耗用 ${r.nowin} 支${-r.diff>r.nowin?`，其中 ${r.nowin} 支可能是住院用的`:''}</div>`:''}</div>`).join('')}</td>
+      <td style="font-size:14px;line-height:1.9;vertical-align:top">${x.rows.map(r=>`<div><span style="font-family:monospace">${frEscU(r.lot)}</span>　${md(x.T0)} 盤 ${r.a0}${r.xfer>0?` ＋ 藥庫撥來 ${r.xfer}`:r.xfer<0?` − 收回藥庫 ${-r.xfer}`:''} − 打掉 ${r.u} ＝ 應剩 <b>${r.exp}</b>，${md(x.T1)} 盤到 <b>${r.a1}</b> ${r.diff?`<span style="color:${r.diff<0?'#A32D2D':'#1B3A6B'}">（${r.diff>0?'多':'少'} ${Math.abs(r.diff)}）</span>`:'<span style="color:#3B6D11">✔</span>'}${r.nowin?`<div style="font-size:12px;color:#999;margin-left:4px">　這段期間沒有窗口（住院等）的耗用 ${r.nowin} 支${-r.diff>r.nowin?`，其中 ${r.nowin} 支可能是住院用的`:''}</div>`:''}</div>`).join('')}</td>
       <td style="vertical-align:top;font-size:14px;line-height:1.7"><span style="background:${t[1]};color:${t[2]};padding:1px 8px;border-radius:6px;font-size:12px;font-weight:600">${t[0]}</span>
-        <div>${x.kind==='swap' ? `請${x.campus==='dl'?'斗六':'虎尾'}覆盤批號，<br>或查耗用有沒有記錯批號` : x.kind==='nowin' ? '<span style="color:#999">少的數量等於沒有窗口的耗用，<br>不算錯、不算進紅色數字</span>' : `請${x.campus==='dl'?'斗六':'虎尾'}覆盤，<br>或查有沒有漏記耗用`}</div></td></tr>`; }).join('')}</tbody></table></div>
-    <div style="font-size:12px;color:#999;margin-top:4px;line-height:1.7">只比每瓶 1 劑的品項。數量只有變多（多半是撥補進來）不列出。<br>耗用要上傳後才比；有批號×院區資料之前的日子不比。</div>`;
+        <div>${x.kind==='swap' ? `請${x.campus==='dl'?'斗六':'虎尾'}覆盤批號，<br>或查耗用有沒有記錯批號` : x.kind==='nowin' ? '<span style="color:#999">少的數量等於沒有窗口的耗用，<br>不算錯、不算進紅色數字</span>' : x.kind==='xfer' ? '<span style="color:#999">跟藥庫盤點的增減對得上，<br>不算錯、不算進紅色數字</span>' : `請${x.campus==='dl'?'斗六':'虎尾'}覆盤，<br>或查有沒有漏記耗用`}</div></td></tr>`; }).join('')}</tbody></table></div>
+    <div style="font-size:12px;color:#999;margin-top:4px;line-height:1.7">只比每瓶 1 劑的品項。數量只有變多（多半是撥補進來）不列出。<br>撥補沒有紀錄，用藥庫同一天的批號盤點推算；藥庫那兩天都有盤點才算得出來。<br>耗用要上傳後才比；有批號×院區資料之前的日子不比。</div>`;
 }
 
 /* ── 耗用報表批號更正：把某天某品項「錯的批號」耗用量搬到「對的批號」，直接改usage_uploads原始資料，
