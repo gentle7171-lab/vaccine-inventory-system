@@ -7270,6 +7270,19 @@ async function frBuildXlsx(b64, build, filename){
   const bin = atob(b64), bytes = new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
   const zip = await JSZip.loadAsync(bytes);
   const xml = await zip.file('xl/worksheets/sheet1.xml').async('string');
+  // 範本轉檔時有些格子變成「Noto Sans CJK SC」（簡體字型，Windows 沒有，會變成別的字）→ 改回原檔的微軟正黑體
+  const sx = await zip.file('xl/styles.xml').async('string');
+  let sx2 = sx.replace(/<name val="Noto Sans CJK SC"\/><family val="2"\/>/g, '<name val="微軟正黑體"/><family val="2"/><charset val="136"/>').replace(/Noto Sans CJK SC/g, '微軟正黑體');
+  // 溫流表：原檔在 Excel 裡用的是佈景主題色（轉檔時變成舊的 56 色），改回原檔實際看到的顏色
+  if(b64===FR_MAP_TPL) sx2 = sx2
+    .replace(/FFCCCCFF/g, 'FFC5D9F1')   // 冰箱編號列：淡藍
+    .replace(/FFCCFFCC/g, 'FFEAF1DD')   // 監測位置、左右：淡綠
+    .replace(/FFCCFFFF/g, 'FFDBEEF3')   // 最低溫：淡藍
+    .replace(/FFFF99CC/g, 'FFFFC7CE')   // 最高溫：淡紅
+    .replace(/FF003366/g, 'FF1F497D')   // 最低溫字：深藍
+    .replace(/FF800080/g, 'FF9C0006')   // 最高溫字：深紅
+    .replace(/(<dxf><font>)<name val="新細明體"\/><charset val="136"\/><family val="1"\/>/g, '$1<name val="微軟正黑體"/><charset val="136"/><family val="2"/>');
+  zip.file('xl/styles.xml', sx2);
   const head = xml.slice(0, xml.indexOf('<sheetData'));
   let tail = xml.slice(xml.indexOf('</sheetData>') + '</sheetData>'.length).replace(/<mergeCells[\s\S]*?<\/mergeCells>/,'').replace(/<conditionalFormatting[\s\S]*<\/conditionalFormatting>/,'');
   const { rows, merges, lastRow, extra } = build();
