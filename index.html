@@ -8689,6 +8689,7 @@ async function vlLoad(){
     const c8 = canon(l.drug_code8), k = c8+'|'+l.lot_no;
     const o = seen[k] = seen[k] || { c8, name: (vmap[c8]||{}).tally_name || c8, lot:l.lot_no, exp:l.expiry_date ? String(l.expiry_date).slice(0,10) : '', active:false, dl:false, hw:false, wh:false };
     if(l.status==='active') o.active = true;
+    if(!o.exp && l.expiry_date) o.exp = String(l.expiry_date).slice(0,10);  // 同一批號有好幾筆（各院區），效期可能只填在其中一筆
     o.dl = o.dl || !!l.used_dl; o.hw = o.hw || !!l.used_hw; o.wh = o.wh || !!l.used_wh;
   });
   vlData = Object.values(seen).map(o=>{
@@ -8727,7 +8728,7 @@ function vlRender(){
           <td>${o.exp ? o.exp.replace(/-/g,'/') : '<span style="color:#bbb">—</span>'}</td>
           <td style="color:${dc};${o.days!==null&&o.days<180?'font-weight:600':''}">${o.days===null?'—':o.days<0?`過期 ${-o.days} 天`:o.days+' 天'}</td>
           <td class="c" style="white-space:nowrap">${o.qty===null?'<span style="color:#bbb">—</span>':o.qty}${per?`<div style="font-size:11px;color:#999;line-height:1.3">${per}</div>`:''}</td>
-          ${dot(o.dl)}${dot(o.hw)}${dot(o.wh)}<td style="color:${o.active?'#333':'#999'}">${o.active?'使用中':'已停用'}</td></tr>`; }).join('')
+          ${dot(o.dl)}${dot(o.hw)}${dot(o.wh)}<td style="white-space:nowrap;color:${o.active?'#333':'#999'}">${o.active?'使用中':'已停用'}</td></tr>`; }).join('')
         || '<tr><td colspan="9" style="text-align:center;color:#bbb;padding:16px">沒有符合的批號</td></tr>'}</tbody></table></div>
     <div style="font-size:12px;color:#999;margin-top:4px;line-height:1.7">● 燈號開著（正在用）　○ 沒開。剩幾天：60 天內紅字、180 天內橘字。點表頭可以排序。<br>
       目前數量＝各院區最近一次批號盤點（近 60 天內）那天的數量加起來，下面小字是各院區的數量和盤點日；沒有盤點紀錄顯示「—」。這裡只能看，要改批號、效期、燈號請用原本的地方。</div>`;
