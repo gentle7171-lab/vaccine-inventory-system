@@ -2775,9 +2775,11 @@ input[type=number]{-moz-appearance:textfield}
         <!-- 每日盤點總表 -->
         <div id="ov-panel-daily" style="display:none">
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px">
-            <select id="td-site" class="inp" style="width:130px" onchange="renderTallyDaily()">
-              <option value="dl">斗六院區</option><option value="hw">虎尾院區</option><option value="wh">藥庫</option>
-            </select>
+            <input type="hidden" id="td-site" value="dl">
+            <span id="td-site-btns" style="display:inline-flex;border:1px solid #cfd6e2;border-radius:8px;overflow:hidden;font-size:14px">
+              <span data-s="dl" onclick="tdPickSite('dl')" style="padding:6px 14px;cursor:pointer">斗六</span>
+              <span data-s="hw" onclick="tdPickSite('hw')" style="padding:6px 14px;cursor:pointer;border-left:1px solid #cfd6e2">虎尾</span>
+              <span data-s="wh" onclick="tdPickSite('wh')" style="padding:6px 14px;cursor:pointer;border-left:1px solid #cfd6e2">藥庫</span></span>
             <input type="month" id="td-month" class="inp" style="width:160px" onchange="renderTallyDaily()">
             <label style="display:flex;align-items:center;gap:4px;font-size:14px;color:#555;cursor:pointer"><input type="checkbox" id="td-bylot" onchange="renderTallyDaily()"> 依批號分欄</label>
             <button class="btn btn-sm" onclick="exportTallyDaily()">📥 匯出 Excel</button>
@@ -3176,8 +3178,11 @@ input[type=number]{-moz-appearance:textfield}
           <button class="btn btn-primary btn-sm" onclick="openVaccineModal()">＋ 新增疫苗</button>
           <button class="btn btn-sm" onclick="openVaccineBatch()">📋 批次匯入</button>
         </div>
-        <div style="margin-bottom:12px;display:flex;gap:10px;flex-wrap:wrap">
-          <input type="text" id="vacc-search" class="inp" style="width:280px" placeholder="搜尋盤點表名稱／商品名／NIIS名稱／8碼／庫存碼／疫苗代碼" oninput="renderActiveVaccTable();renderInactiveVaccTable()">
+        <div style="margin-bottom:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <span style="display:inline-flex;border:1px solid #cfd6e2;border-radius:8px;overflow:hidden;font-size:14px">
+            <span id="vacc-view-item" onclick="vaccSetView('item')" style="padding:6px 14px;cursor:pointer;background:#1B3A6B;color:#fff">依品項</span>
+            <span id="vacc-view-lot" onclick="vaccSetView('lot')" style="padding:6px 14px;cursor:pointer">依批號</span></span>
+          <input type="text" id="vacc-search" class="inp" style="width:280px" placeholder="搜尋盤點表名稱／商品名／NIIS名稱／8碼／庫存碼／疫苗代碼" oninput="if(vaccView==='lot')vlRender();renderActiveVaccTable();renderInactiveVaccTable()">
           <select id="vacc-timing-filter" class="inp" style="width:180px" onchange="renderActiveVaccTable();renderInactiveVaccTable()">
             <option value="">申報時效：全部</option>
             <option value="next_day">隔天申報</option>
@@ -3185,6 +3190,8 @@ input[type=number]{-moz-appearance:textfield}
             <option value="none">不需申報</option>
           </select>
         </div>
+        <div id="vacc-lot-view" style="display:none"></div>
+        <div id="vacc-item-view">
         <!-- 啟用中 -->
         <div style="font-size:14px;font-weight:600;color:#1B3A6B;margin-bottom:6px">啟用中品項 <span style="font-size:12px;font-weight:400;color:#999">🔀 可直接拖曳整列調整顯示順序（只影響這份清單，不影響其他畫面）</span></div>
         <div class="tbl-wrap" data-xlfn="exportVaccineMasterExcel" style="margin-bottom:16px">
@@ -3219,6 +3226,7 @@ input[type=number]{-moz-appearance:textfield}
               <tbody id="vacc-inactive-body"></tbody>
             </table>
           </div>
+        </div>
         </div>
       </div>
 
@@ -4533,11 +4541,27 @@ function switchOvSub(tab){
   });
   if(tab==='daily') initTallyDaily();
 }
+// 院區用點選的：選中的深藍底；不能切換的帳號只顯示自己院區
+function tdPickSite(v){
+  const sel = document.getElementById('td-site');
+  if(sel.disabled && v!==sel.value) return;
+  sel.value = v; tdSiteBtns(); renderTallyDaily();
+}
+function tdSiteBtns(){
+  const sel = document.getElementById('td-site');
+  document.querySelectorAll('#td-site-btns [data-s]').forEach(b=>{
+    const on = b.dataset.s===sel.value;
+    b.style.background = on ? '#1B3A6B' : ''; b.style.color = on ? '#fff' : '';
+    b.style.display = sel.disabled && !on ? 'none' : '';
+    b.style.borderLeft = sel.disabled ? 'none' : (b.dataset.s==='dl' ? '' : '1px solid #cfd6e2');
+  });
+}
 function initTallyDaily(){
   const isManager = me.role==='admin'||me.role==='warehouse';
   const sel = document.getElementById('td-site');
   if(!isManager){ sel.value = mySite(); sel.disabled = true; }
   else if(!sel.dataset.init){ sel.value = invSite || 'dl'; sel.dataset.init = '1'; }
+  tdSiteBtns();
   const m = document.getElementById('td-month');
   if(!m.value) m.value = todayStr().slice(0,7);
   renderTallyDaily();
@@ -4548,7 +4572,8 @@ async function renderTallyDaily(){
   const wrap = document.getElementById('td-wrap');
   if(!ym){ return; }
   wrap.innerHTML = '<div style="padding:24px;text-align:center;color:#bbb">載入中...</div>';
-  const from = ym+'-01', to = shiftDate(shiftYm(ym,1)+'-01', -1);
+  // 最上面多放上個月最後一天，方便接著看
+  const from = shiftDate(ym+'-01', -1), to = shiftDate(shiftYm(ym,1)+'-01', -1);
   const station = {dl:'6101', hw:'6201', wh:'6000'}[site];
   const [{ data: pages }, { data: items, error }, { data: recs }, { data: stocks }] = await Promise.all([
     sb.from('tally_pages').select('page_id,page_name,sort_order').eq('campus', site).order('sort_order'),
@@ -4608,10 +4633,11 @@ async function renderTallyDaily(){
   const today = todayStr();
   days.forEach(d=>{
     const w = dow(d), weekend = w===0||w===6;
-    const bg = weekend ? '#F7F7F5' : '#fff';
+    const prevM = d < ym+'-01';
+    const bg = prevM ? '#EFEFEC' : weekend ? '#F7F7F5' : '#fff';
     const anyTally = cols.some(c=>tq[c.code+'|'+d]!==undefined);
     html += `<tr>
-      <td style="${stL};background:${bg};border:1px solid #eee;padding:4px 8px;white-space:nowrap;${d===today?'font-weight:600;color:#1B3A6B':''}">${d}</td>
+      <td style="${stL};background:${bg};border:1px solid #eee;padding:4px 8px;white-space:nowrap;${prevM?'color:#888;border-bottom:2px solid #bbb':''}${d===today?'font-weight:600;color:#1B3A6B':''}"${prevM?' title="上個月最後一天，給你接著看"':''}>${d}${prevM?'<div style="font-size:11px;color:#999">上月最後一天</div>':''}</td>
       <td style="${stL2};background:${bg};border:1px solid #eee;text-align:center;color:${weekend?'#aaa':'#555'}">${wk[w]}</td>
       ${defs.map(df=>{
         const c = df.c;
@@ -4643,7 +4669,7 @@ async function exportTallyDaily(){
   ];
   if(anySplit) head.push(['','', ...defs.map(x=>x.lot || (x.split?'合計':''))]);
   const aoa = [ ...head,
-    ...days.map(d=>[d, wk[new Date(d+'T00:00:00').getDay()], ...defs.map(x=>{ const k = x.c.code+'|'+d; const v = x.lot ? lv[k+'|'+x.lot] : tq[k]; return v===undefined ? '' : v; })])
+    ...days.filter(d=>d >= ym+'-01').map(d=>[d, wk[new Date(d+'T00:00:00').getDay()], ...defs.map(x=>{ const k = x.c.code+'|'+d; const v = x.lot ? lv[k+'|'+x.lot] : tq[k]; return v===undefined ? '' : v; })])
   ];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws['!cols'] = [{wch:12},{wch:5}, ...defs.map(()=>({wch:12}))];
@@ -8630,6 +8656,82 @@ function toggleVaccAliases(code8){
   renderActiveVaccTable();
 }
 
+/* ── 疫苗主檔：依批號檢視（只看不改；一個批號一列，可排序） ── */
+let vaccView = 'item', vlData = null, vlSort = { key:'exp', dir:1 }, vlOnlyActive = true, vlOnly6m = false;
+function vaccSetView(v){
+  vaccView = v;
+  document.getElementById('vacc-view-item').style.cssText = 'padding:6px 14px;cursor:pointer;' + (v==='item'?'background:#1B3A6B;color:#fff':'');
+  document.getElementById('vacc-view-lot').style.cssText = 'padding:6px 14px;cursor:pointer;' + (v==='lot'?'background:#1B3A6B;color:#fff':'');
+  document.getElementById('vacc-item-view').style.display = v==='item' ? '' : 'none';
+  document.getElementById('vacc-lot-view').style.display = v==='lot' ? '' : 'none';
+  document.getElementById('vacc-timing-filter').style.display = v==='item' ? '' : 'none';
+  if(v==='lot') vlLoad();
+}
+async function vlLoad(){
+  const box = document.getElementById('vacc-lot-view');
+  box.innerHTML = '<div style="padding:20px;text-align:center;color:#bbb">載入中...</div>';
+  const since = shiftDate(todayStr(), -60);
+  const [vm, ld, tl] = await Promise.all([
+    sb.from('vaccine_master').select('drug_code8,tally_name,alias_of,status'),
+    fetchAllRows(()=>sb.from('lot_details').select('drug_code8,lot_no,status,expiry_date,used_dl,used_hw,used_wh').order('drug_code8')),
+    fetchAllRows(()=>sb.from('tally_lot_records').select('campus,drug_code8,lot_no,tally_date,qty').gte('tally_date', since).order('tally_date'))
+  ]);
+  if(ld.error){ box.innerHTML = `<div style="color:#A32D2D;padding:12px">讀取失敗：${ld.error.message}</div>`; return; }
+  const vmap = {}; (vm.data||[]).forEach(v=>vmap[v.drug_code8] = v);
+  const canon = c => (vmap[c] && vmap[c].alias_of) || c;
+  // 目前數量：每個院區用「這個品項最近一次批號盤點」那天的數量，三個院區加起來
+  const lastDay = {}, qty = {};
+  (tl.data||[]).forEach(t=>{ const k = t.campus+'|'+canon(t.drug_code8); if(!lastDay[k] || t.tally_date > lastDay[k]) lastDay[k] = t.tally_date; });
+  (tl.data||[]).forEach(t=>{ const c8 = canon(t.drug_code8); if(t.tally_date !== lastDay[t.campus+'|'+c8]) return;
+    const o = qty[c8+'|'+t.lot_no] = qty[c8+'|'+t.lot_no] || { total:0, per:{} }; o.total += Number(t.qty||0); o.per[t.campus] = { q:(o.per[t.campus]?o.per[t.campus].q:0)+Number(t.qty||0), d:t.tally_date }; });
+  const seen = {}, today = todayStr();
+  (ld.data||[]).forEach(l=>{
+    const c8 = canon(l.drug_code8), k = c8+'|'+l.lot_no;
+    const o = seen[k] = seen[k] || { c8, name: (vmap[c8]||{}).tally_name || c8, lot:l.lot_no, exp:l.expiry_date ? String(l.expiry_date).slice(0,10) : '', active:false, dl:false, hw:false, wh:false };
+    if(l.status==='active') o.active = true;
+    o.dl = o.dl || !!l.used_dl; o.hw = o.hw || !!l.used_hw; o.wh = o.wh || !!l.used_wh;
+  });
+  vlData = Object.values(seen).map(o=>{
+    const q = qty[o.c8+'|'+o.lot];
+    o.days = o.exp ? Math.round((new Date(o.exp+'T00:00:00') - new Date(today+'T00:00:00'))/864e5) : null;
+    o.qty = q ? q.total : null; o.qtyPer = q ? q.per : {};
+    return o;
+  });
+  vlRender();
+}
+function vlSortBy(k){ vlSort = { key:k, dir: vlSort.key===k ? -vlSort.dir : 1 }; vlRender(); }
+function vlRender(){
+  const box = document.getElementById('vacc-lot-view'); if(!vlData) return;
+  const kw = (document.getElementById('vacc-search').value||'').trim().toLowerCase();
+  let rows = vlData.filter(o=>(!vlOnlyActive || o.active) && (!vlOnly6m || (o.days!==null && o.days<=182))
+    && (!kw || (o.name+' '+o.lot+' '+o.c8).toLowerCase().includes(kw)));
+  const { key, dir } = vlSort;
+  const val = o => key==='name' ? o.name : key==='lot' ? o.lot : key==='qty' ? (o.qty===null ? -1 : o.qty) : (o.exp || '9999');
+  rows.sort((a,b)=>{ const x = val(a), y = val(b); const c = typeof x==='number' ? x-y : String(x).localeCompare(String(y),'zh-Hant'); return dir*c || a.name.localeCompare(b.name,'zh-Hant') || (a.exp||'').localeCompare(b.exp||''); });
+  const ico = k => vlSort.key===k ? (vlSort.dir>0?' ▲':' ▼') : '';
+  const th = (k, l, st) => `<th style="cursor:pointer;user-select:none;${st||''}" onclick="vlSortBy('${k}')">${l}<span style="font-size:11px;color:#999">${ico(k)}</span></th>`;
+  const dot = on => `<td class="c" style="color:${on?'#3B6D11':'#ccc'}">${on?'●':'○'}</td>`;
+  const md = d => d ? (+d.slice(5,7))+'/'+(+d.slice(8,10)) : '';
+  const cn = { dl:'斗六', hw:'虎尾', wh:'藥庫' };
+  box.innerHTML = `<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:14px">
+      <label style="display:inline-flex;gap:5px;align-items:center"><input type="checkbox" ${vlOnlyActive?'checked':''} onchange="vlOnlyActive=this.checked;vlRender()">只看使用中</label>
+      <label style="display:inline-flex;gap:5px;align-items:center"><input type="checkbox" ${vlOnly6m?'checked':''} onchange="vlOnly6m=this.checked;vlRender()">只看 6 個月內到期</label>
+      <span style="color:#999;font-size:13px">${rows.length} 個批號</span></div>
+    <div class="tbl-wrap"><table data-nosort style="font-size:14px">
+      <thead><tr>${th('name','品項','min-width:240px')}${th('lot','批號')}${th('exp','效期','width:110px')}${th('days','剩幾天','width:90px')}${th('qty','目前數量','width:140px')}
+        <th class="c" style="width:56px">斗六</th><th class="c" style="width:56px">虎尾</th><th class="c" style="width:56px">藥庫</th><th style="width:80px">狀態</th></tr></thead>
+      <tbody>${rows.map(o=>{
+        const dc = o.days===null ? '#bbb' : o.days<60 ? '#A32D2D' : o.days<180 ? '#C77700' : '#333';
+        const per = Object.entries(o.qtyPer).map(([c,x])=>`${cn[c]} ${x.q}（${md(x.d)}）`).join('<br>');
+        return `<tr><td>${frEsc(o.name)}</td><td style="font-family:monospace;font-size:13px">${frEsc(o.lot)}</td>
+          <td>${o.exp ? o.exp.replace(/-/g,'/') : '<span style="color:#bbb">—</span>'}</td>
+          <td style="color:${dc};${o.days!==null&&o.days<180?'font-weight:600':''}">${o.days===null?'—':o.days<0?`過期 ${-o.days} 天`:o.days+' 天'}</td>
+          <td class="c" style="white-space:nowrap">${o.qty===null?'<span style="color:#bbb">—</span>':o.qty}${per?`<div style="font-size:11px;color:#999;line-height:1.3">${per}</div>`:''}</td>
+          ${dot(o.dl)}${dot(o.hw)}${dot(o.wh)}<td style="color:${o.active?'#333':'#999'}">${o.active?'使用中':'已停用'}</td></tr>`; }).join('')
+        || '<tr><td colspan="9" style="text-align:center;color:#bbb;padding:16px">沒有符合的批號</td></tr>'}</tbody></table></div>
+    <div style="font-size:12px;color:#999;margin-top:4px;line-height:1.7">● 燈號開著（正在用）　○ 沒開。剩幾天：60 天內紅字、180 天內橘字。點表頭可以排序。<br>
+      目前數量＝各院區最近一次批號盤點（近 60 天內）那天的數量加起來，下面小字是各院區的數量和盤點日；沒有盤點紀錄顯示「—」。這裡只能看，要改批號、效期、燈號請用原本的地方。</div>`;
+}
 function renderActiveVaccTable(){
   const kw = (document.getElementById('vacc-search').value||'').trim().toLowerCase();
   const timing = document.getElementById('vacc-timing-filter').value;
