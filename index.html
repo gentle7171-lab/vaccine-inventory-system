@@ -3430,6 +3430,12 @@ input[type=number]{-moz-appearance:textfield}
           <div id="packexp-panel-body" style="margin-top:10px"></div>
         </div>
 
+        <div id="dosegap-panel" style="display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
+          <div style="font-size:15px;font-weight:600;color:#1B3A6B">💉 劑別沒填齊 <span id="dosegap-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
+          <div style="font-size:12px;color:#999;margin-top:4px">B肝遺傳工程疫苗：每天、每個批號的耗用劑數，跟第一～四劑的合計不一樣（最近 60 天）。B肝月報表的第一～四劑人次會少算。</div>
+          <div id="dosegap-panel-body" style="margin-top:10px"></div>
+        </div>
+
         <div id="lotuse-panel" data-retired="1" style="display:none !important;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
           <div style="font-size:15px;font-weight:600;color:#1B3A6B">💉 待確認的耗用批號 <span id="lotuse-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
           <div style="font-size:12px;color:#999;margin-top:4px">最近 14 天：院區打的批號，在「打之前那次盤點」是 0 或沒有。院區平常沒盤的品項（例如由藥庫發的）不檢查。</div>
@@ -5926,6 +5932,7 @@ async function renderHisSetupPanel(){
 }
 
 // 主檔維護分頁上的紅色數字提醒：有新批號還沒去院內系統設定時，不用特地點進提醒中心才看得到
+let masterBadgeDose = 0;
 let masterBadgeHis = 0, masterBadgeLab = 0, masterBadgeManual = 0, masterBadgeStaff = 0, masterBadgeLotEmpty = 0, masterBadgeMrMis = 0, masterBadgeTally = 0, masterBadgeLotUse = 0, masterBadgeRecon = 0, masterBadgePackExp = 0;
 async function refreshMasterTabBadge(count, labCount, manualCount, staffCount){
   const badgeEl = document.getElementById('tab-badge-master');
@@ -5943,12 +5950,13 @@ async function refreshMasterTabBadge(count, labCount, manualCount, staffCount){
     // 快的先一起算、先顯示；比對月報表／盤點這幾個比較慢的，在背景一起算，算完再更新數字
     const v = async (fn, dflt) => { try{ return await fn(); }catch(e){ return dflt; } };
     const isAdmin = !!(me && me.role==='admin');
-    [masterBadgeLab, masterBadgeManual, masterBadgeStaff, masterBadgeLotEmpty, masterBadgePackExp] = await Promise.all([
+    [masterBadgeLab, masterBadgeManual, masterBadgeStaff, masterBadgeLotEmpty, masterBadgePackExp, masterBadgeDose] = await Promise.all([
       v(async()=>(await fetchLabFormPending()).pending.length, 0),
       v(async()=>(await fetchManualEditPending()).length, 0),
       v(async()=>(await fetchStaffCampusPending()).pending.length, 0),
       v(async()=>(await fetchLotEmptyPending()).length, 0),
-      v(async()=>isAdmin ? (await fetchPackExpiring()).length : 0, 0)
+      v(async()=>isAdmin ? (await fetchPackExpiring()).length : 0, 0),
+      v(async()=>(await fetchDoseGaps()).length, 0)
     ]);
     if(isAdmin){
       Promise.all([
@@ -5973,7 +5981,7 @@ async function refreshMasterTabBadge(count, labCount, manualCount, staffCount){
     count = Object.values(groups).filter(done=>!done).length;
   }
   masterBadgeHis = count;
-  const total = masterBadgeHis + masterBadgeLab + masterBadgeManual + masterBadgeStaff + masterBadgeLotEmpty + masterBadgeMrMis + masterBadgeTally + masterBadgeLotUse + masterBadgeRecon + masterBadgePackExp;
+  const total = masterBadgeHis + masterBadgeLab + masterBadgeManual + masterBadgeStaff + masterBadgeLotEmpty + masterBadgeMrMis + masterBadgeTally + masterBadgeLotUse + masterBadgeRecon + masterBadgePackExp + masterBadgeDose;
   const parts = [];
   if(masterBadgeHis) parts.push(`🆕 待設定批號（院內系統）<b>${masterBadgeHis}</b> 筆：新批號還沒到院內系統設定，調劑端會選不到`);
   if(masterBadgeLab) parts.push(`🧾 待收檢驗單 <b>${masterBadgeLab}</b> 筆：有耗用但檢驗單還沒標記收齊`);
@@ -5983,6 +5991,7 @@ async function refreshMasterTabBadge(count, labCount, manualCount, staffCount){
   if(masterBadgeTally) parts.push(`🔍 全院對帳 <b>${masterBadgeTally}</b> 筆：全院實品跟系統帳不一樣`);
   if(masterBadgeMrMis) parts.push(`📊 NIIS 對帳 <b>${masterBadgeMrMis}</b> 筆：系統帳跟 NIIS 帳不一樣`);
   if(masterBadgeLotEmpty) parts.push(`📦 批號已用完待停用 <b>${masterBadgeLotEmpty}</b> 筆：三個院區燈號都關了，確認後停用`);
+  if(masterBadgeDose) parts.push(`💉 劑別沒填齊 <b>${masterBadgeDose}</b> 筆：B肝疫苗耗用跟第一～四劑合計不一樣`);
   if(masterBadgeManual) parts.push(`✏️ 手動修改待確認 <b>${masterBadgeManual}</b> 筆：耗用數量改過，還沒確認醫療端已補帳／刪處方`);
   const subBadge = document.getElementById('mst-sub-remind-badge');
   const banner = document.getElementById('master-remind-banner');
@@ -6020,7 +6029,7 @@ const RM_TAG = {
 /* ── 提醒中心版面：有事的分組展開、沒事的收成一行 ── */
 const RM_PANELS = [
   ['A','crecon','院區對帳'],['A','tallychk','全院對帳'],['A','mrmis','NIIS 對帳'],
-  ['B','hissetup','待設定批號'],['B','lotempty','批號用完待停用'],['B','staffcampus','員工院區待登記'],['B','manualedit','手動修改待確認'],['B','labform','待收檢驗單'],
+  ['B','hissetup','待設定批號'],['B','dosegap','劑別沒填齊'],['B','lotempty','批號用完待停用'],['B','staffcampus','員工院區待登記'],['B','manualedit','手動修改待確認'],['B','labform','待收檢驗單'],
   ['C','packexp','冷凍片快到期'],['C','multilot','同品項多批號'],['C','restock','撥補建議']
 ];
 let rmOkOpen = false, rmLayoutTimer = null, rmObserved = false;
@@ -6297,19 +6306,29 @@ async function _fetchTallyCheck(force){
       list.push({ date:d, name:nameOf[c8]||c8, kind:j.kind, lots:normal, lines:j.lines, prevLine:'', info, consec: normal.some(x=>prevBad.has(x.lotNo)) ? 2 : 1 });
     }
   }
+  // 按過「確認沒問題」的不再列出；同一天數字有變會再出現
+  const okSet = new Set(await frGet('tallychk_ok', []) || []);
+  list.forEach(x=>{ x.key = [x.date, x.name, x.kind, x.lots.map(l=>`${l.lotNo}:${l.tally}/${l.sys}`).join(',')].join('|'); });
+  for(let i=list.length-1; i>=0; i--) if(okSet.has(list[i].key)) list.splice(i,1);
   list.sort((a,b)=>(b.consec-a.consec) || a.name.localeCompare(b.name));
   tallyChkCache = { list, skipped, camps, badge: list.length }; tallyChkAt = Date.now();
   return tallyChkCache;
+}
+async function tallyChkOk(k){
+  const ok = await frGet('tallychk_ok', []) || [];
+  ok.push(decodeURIComponent(k));
+  await frSet('tallychk_ok', ok.slice(-500)); tallyChkCache = null;
+  renderTallyChkPanel();
 }
 // 全院對帳每一筆下面的細節：品項總數三方比對、從前一次盤點接過來的算式、各地點攤開
 function tcInfoHTML(info, d){
   const md = x => `${+x.slice(5,7)}/${+x.slice(8,10)}`, cn = CAMPUS_LABEL;
   const { T, S, H, missStk, calc, sites, noWin } = info;
   const eqc = (a,b) => a!==null && b!==null && Math.abs(a-b)<0.001;
-  let h = `<div style="margin-top:6px;padding:6px 10px;background:#F7F8FA;border-radius:8px;font-size:13px;line-height:1.8">
-    <div>品項總數：實品 <b>${T}</b>・院內庫存 <b>${H===null?'—':H}</b>・系統帳 <b>${S}</b>${H===null&&missStk&&missStk.length?`<span style="color:#999">（缺${missStk.map(c=>cn[c]).join('、')}庫存報表）</span>`:''}</div>`;
+  let h = `<div style="margin:0 0 6px;padding:8px 12px;background:#F7F8FA;border-radius:8px;font-size:13px;line-height:1.8;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:4px 24px;align-items:start">
+    <div><div>品項總數：實品 <b>${T}</b>・院內庫存 <b>${H===null?'—':H}</b>・系統帳 <b>${S}</b>${H===null&&missStk&&missStk.length?`<span style="color:#999">（缺${missStk.map(c=>cn[c]).join('、')}庫存報表）</span>`:''}</div>`;
   if(calc) h += `<div>${md(calc.pd)} 盤點 ${calc.T0}${calc.IN?` ＋ 進貨 ${calc.IN}`:''}${calc.OUT?` − 退貨 ${calc.OUT}`:''} − 耗用 ${calc.U} ＝ 應剩 <b>${calc.exp}</b> → ${md(d)} 盤到 <b>${T}</b>${eqc(calc.exp,T)?' <span style="color:#3B6D11">✔</span>':` <span style="color:#A32D2D;font-weight:600">${T>calc.exp?'多':'少'} ${Math.round(Math.abs(T-calc.exp)*100)/100}</span>`}</div>`;
-  h += `<table style="width:100%;border-collapse:collapse;margin-top:4px;font-size:12px">
+  h += `</div><table style="width:100%;border-collapse:collapse;font-size:12px">
     <tr style="color:#888"><td>地點</td><td class="c">${calc?md(calc.pd)+' 盤點':'前次'}</td><td class="c">${md(d)} 盤點</td><td class="c">打掉</td><td class="c">院內庫存</td><td>盤點 vs 院內</td></tr>
     ${sites.map(x=>`<tr style="border-top:1px solid #eee"><td>${cn[x.c]}</td><td class="c">${x.t0===null?'—':x.t0}</td><td class="c">${x.t1}</td><td class="c">${x.u===null?'—':x.u}</td><td class="c">${x.h===null?'—':x.h}</td>
       <td style="${x.h!==null&&!eqc(x.h,x.t1)?'color:#A32D2D;font-weight:600':'color:#3B6D11'}">${x.h===null?'<span style="color:#bbb">—</span>':eqc(x.h,x.t1)?'一樣':`盤點${x.t1>x.h?'多':'少'} ${Math.round(Math.abs(x.t1-x.h)*100)/100}`}</td></tr>`).join('')}
@@ -6331,10 +6350,10 @@ async function renderTallyChkPanel(){
   const v = x => (x===null||x===undefined) ? '<span style="color:#bbb">—</span>' : x;
   const tag = RM_TAG;
   const stack = arr => arr.map(x=>`<div style="line-height:1.9">${x}</div>`).join('');
-  let h = list.length ? `<div class="tbl-wrap"><table data-nosort style="font-size:15px">
-    <thead><tr><th class="c">盤點日</th><th>品項／批號</th><th class="c">實品</th><th class="c">系統帳</th><th style="min-width:300px">判斷</th></tr></thead>
+  let h = list.length ? `<style>#tallychk-panel-body tr.tc-main>td{border-bottom:none!important;box-shadow:none!important}</style><div class="tbl-wrap"><table data-nosort style="font-size:15px">
+    <thead><tr><th class="c">盤點日</th><th>品項／批號</th><th class="c">實品</th><th class="c">系統帳</th><th>判斷</th></tr></thead>
     <tbody>${list.map(r=>{ const t = tag[r.kind];
-      return `<tr style="${r.consec>=2?'background:#FFFBF0':''}">
+      return `<tr class="${r.info?'tc-main':''}" style="${r.consec>=2?'background:#FFFBF0':''}">
       <td class="c" style="vertical-align:top">${md(r.date)}</td>
       <td style="vertical-align:top"><div style="line-height:1.9">${r.name}</div>${r.lots.map(x=>`<div style="font-family:monospace;font-size:13px;color:#555;line-height:1.9">${x.lotNo}</div><div style="font-size:11px;line-height:1.3;margin-bottom:4px">&nbsp;</div>`).join('')}</td>
       <td class="c" style="vertical-align:top;font-weight:700"><div style="line-height:1.9">&nbsp;</div>${r.lots.map(x=>`<div style="line-height:1.9">${x.tally}</div><div style="font-size:11px;font-weight:400;color:#999;line-height:1.3;margin-bottom:4px">${camps.filter(c=>x.by[c]).map(c=>`${CAMPUS_LABEL[c]} ${x.by[c]}`).join('・')||'沒盤到'}</div>`).join('')}</td>
@@ -6344,9 +6363,9 @@ async function renderTallyChkPanel(){
         <span style="font-size:12px;color:${r.consec>=2?'#A32D2D':'#999'};margin-left:4px">${r.consec>=2?'連續 2 天以上':'第 1 天'}</span>
         ${r.lines.map((l,i)=>`<div style="${i===0?'font-weight:600':''}">${l}</div>`).join('')}
         ${r.prevLine?`<div style="font-size:12px;color:#999">${r.prevLine}</div>`:''}
-        ${r.info ? tcInfoHTML(r.info, r.date) : ''}
-      </td></tr>`; }).join('')}</tbody></table></div>
-    <div style="font-size:12px;color:#999;margin-top:6px;line-height:1.7">「第 1 天／連續 2 天以上」是對不上的天數，連續好幾天的排在最上面。<br>「實品」下面的小字是各地點當天盤的數量。</div>`
+        <button class="btn btn-sm" style="font-size:13px;margin-top:6px" onclick="tallyChkOk('${encodeURIComponent(r.key)}')">確認沒問題</button>
+      </td></tr>${r.info ? `<tr style="${r.consec>=2?'background:#FFFBF0':''}"><td style="border-top:none"></td><td colspan="4" style="border-top:none;padding-top:0">${tcInfoHTML(r.info, r.date)}</td></tr>` : ''}`; }).join('')}</tbody></table></div>
+    <div style="font-size:12px;color:#999;margin-top:6px;line-height:1.7">查過沒問題：按「確認沒問題」就不再列出（之後數字有變會再出現）。<br>「第 1 天／連續 2 天以上」是對不上的天數，連續好幾天的排在最上面。<br>「實品」下面的小字是各地點當天盤的數量。</div>`
     : '<div style="padding:12px;text-align:center;color:#bbb;font-size:14px">有比到的品項，實品都跟系統帳一樣</div>';
   if(skipped.length) h += `<details style="margin-top:10px"><summary style="cursor:pointer;font-size:13px;color:#666">這次沒比到的品項（${skipped.length}）</summary>
     <div style="font-size:13px;color:#666;margin-top:6px;line-height:1.8">${skipped.map(x=>`${x.name}${x.lotNo?`<span style="font-family:monospace;margin-left:6px">${x.lotNo}</span>`:''}：<span style="color:#999">${x.why}</span>`).join('<br>')}</div></details>`;
@@ -10366,6 +10385,7 @@ function switchMasterSub(tab){
     renderMrMisPanel();
     renderTallyChkPanel();
     renderCampusReconPanel();
+    renderDoseGapPanel();
     renderPackExpPanel();
     renderMultiLotPanel();
     renderRestockPanel();
@@ -10967,6 +10987,13 @@ async function commitUsageUpload(){
   let msg = (doseFailDates.length ? `⚠️ B肝劑別沒有存到：\n${doseFailDates.join('\n')}\n請截圖告知，B肝月報表這幾天的劑別會不完整。\n\n` : '')
     + (campusFailDates.length ? `⚠️ 院區（窗口）資料沒有存到：\n${campusFailDates.join('\n')}\n請確認已執行 usage_campus 資料表的SQL。\n\n` : '') + `✓ 上傳成功，寫入 ${writtenCount} 筆` + (conflicts.length ? `\n（重複品項：取代 ${modeCount.replace}、略過 ${modeCount.skip}、累加 ${modeCount.add}；其他品項未受影響）` : '');
   if(vialDeductCount) msg += `\n（含 ${vialDeductCount} 筆「整瓶領用」品項已自動依整瓶扣藥庫庫存）`;
+  try{
+    const ds = dates.filter(d=>byDate[d] && byDate[d].length).sort();
+    if(ds.length){
+      const gaps = await fetchDoseGaps(ds[0], ds[ds.length-1]);
+      if(gaps.length) msg += `\n\n💉 B肝疫苗劑別沒填齊（B肝月報表的人次會少算）：\n` + gaps.map(x=>`${x.date}　${x.name}　${x.lot}：耗用 ${x.qty}，第一～四劑合計 ${x.dose}，${x.diff>0?'差 '+x.diff:'多 '+(-x.diff)}`).join('\n') + `\n→ 到管理中心「提醒中心」的「劑別沒填齊」按「💉 補劑別」`;
+    }
+  }catch(e){}
   if(vialDeductWarnings.length) msg += `\n\n⚠️ 以下品項無法自動扣庫存：\n${vialDeductWarnings.join('\n')}`;
   try{
     const { data: labItems } = await sb.from('vaccine_master').select('drug_code8,tally_name').eq('lab_form_reminder', true);
@@ -12279,6 +12306,48 @@ async function toggleUsageDetail(date, keepOpen){
   </table>`;
 }
 
+/* ── 劑別沒填齊：B肝遺傳工程疫苗每天、每個批號，耗用劑數 vs 第一～四劑合計 ── */
+async function fetchDoseGaps(from, to){
+  from = from || shiftDate(todayStr(), -60); to = to || todayStr();
+  const { data: vm } = await sb.from('vaccine_master').select('drug_code8,alias_of,special_report,tally_name');
+  const off = new Set((vm||[]).filter(v=>v.special_report==='hbig_vaccine').map(v=>v.drug_code8));
+  const codes = (vm||[]).filter(v=>off.has(v.drug_code8) || (v.alias_of && off.has(v.alias_of))).map(v=>v.drug_code8);
+  if(!codes.length) return [];
+  const nm = {}; (vm||[]).forEach(v=>nm[v.drug_code8] = v.tally_name || v.drug_code8);
+  const [{ data: us }, { data: ds }] = await Promise.all([
+    fetchAllRows(()=>sb.from('usage_uploads').select('upload_date,drug_code8,lot_no,usage_qty').in('drug_code8', codes).gte('upload_date', from).lte('upload_date', to).order('upload_date')),
+    fetchAllRows(()=>sb.from('usage_dose_breakdown').select('upload_date,drug_code8,lot_no,dose_no,qty').in('drug_code8', codes).gte('upload_date', from).lte('upload_date', to).order('upload_date'))
+  ]);
+  const m = {};
+  (us||[]).forEach(u=>{ const k = u.upload_date+'|'+u.drug_code8+'|'+(u.lot_no||''); (m[k] = m[k] || { date:u.upload_date, code8:u.drug_code8, lot:u.lot_no||'', qty:0, dose:0 }).qty += Number(u.usage_qty||0); });
+  (ds||[]).forEach(d=>{ const n = parseInt(String(d.dose_no).replace(/[^0-9]/g,'')); if(!(n>=1 && n<=4)) return;
+    const k = d.upload_date+'|'+d.drug_code8+'|'+(d.lot_no||''); (m[k] = m[k] || { date:d.upload_date, code8:d.drug_code8, lot:d.lot_no||'', qty:0, dose:0 }).dose += Number(d.qty||0); });
+  return Object.values(m).filter(x=>Math.abs(x.qty-x.dose)>0.001).map(x=>({ ...x, name:nm[x.code8]||x.code8, diff: Math.round((x.qty-x.dose)*100)/100 }))
+    .sort((a,b)=>b.date.localeCompare(a.date) || a.name.localeCompare(b.name));
+}
+// 一列「補劑別」按鈕：直接打開那天的劑別修改視窗
+function doseGapBtn(x){
+  const ctx = encodeURIComponent(JSON.stringify({ date:x.date, drug_code8:x.code8, lot_no:x.lot, name:x.name, qty:x.qty }));
+  return `<button class="btn btn-sm" style="font-size:13px" onclick="openDoseEdit(JSON.parse(decodeURIComponent('${ctx}')))">💉 補劑別</button>`;
+}
+async function renderDoseGapPanel(){
+  const panel = document.getElementById('dosegap-panel'); if(!panel) return;
+  if(!me || !(me.role==='admin' || me.role==='warehouse')){ panel.style.display = 'none'; return; }
+  panel.style.display = '';
+  const body = document.getElementById('dosegap-panel-body');
+  body.innerHTML = '<div style="padding:12px;text-align:center;color:#bbb">檢查中...</div>';
+  let list; try{ list = await fetchDoseGaps(); }catch(e){ body.innerHTML = `<div style="color:#A32D2D;font-size:13px">檢查失敗：${e.message}</div>`; return; }
+  document.getElementById('dosegap-count-badge').textContent = list.length ? `（${list.length}筆）` : '';
+  masterBadgeDose = list.length; refreshMasterTabBadge(masterBadgeHis);
+  const md = d => `${+d.slice(5,7)}/${+d.slice(8,10)}`;
+  body.innerHTML = list.length ? `<div class="tbl-wrap"><table data-nosort style="font-size:14px">
+    <thead><tr><th class="c">日期</th><th>品項／批號</th><th class="c">耗用</th><th class="c">第一～四劑合計</th><th class="c">差</th><th></th></tr></thead>
+    <tbody>${list.map(x=>`<tr><td class="c">${md(x.date)}</td><td>${frEsc(x.name)}<div style="font-family:monospace;font-size:12px;color:#888">${frEsc(x.lot)||'—'}</div></td>
+      <td class="c">${x.qty}</td><td class="c">${x.dose}</td><td class="c" style="color:#A32D2D;font-weight:600">${x.diff>0?'少 '+x.diff:'多 '+(-x.diff)}</td><td class="c">${doseGapBtn(x)}</td></tr>`).join('')}</tbody></table></div>
+    <div style="font-size:12px;color:#999;margin-top:4px">常見原因：耗用報表那幾筆沒有「疫苗劑別代碼」，或代碼不是 1～4。按「💉 補劑別」填好就會消失。</div>`
+    : '<div style="padding:12px;text-align:center;color:#bbb;font-size:14px">最近 60 天的劑別都填齊了</div>';
+}
+
 /* ── 耗用明細：修改 B 肝劑別（第一～四劑） ── */
 let doseEditCtx = null;
 async function openDoseEdit(ctx){
@@ -12308,6 +12377,8 @@ async function saveDoseEdit(){
   closeModal('modal-dose-edit');
   doseEditCtx = null;
   appToast('已更新劑別');
+  try{ const pnl = document.getElementById('dosegap-panel'); if(pnl && pnl.offsetParent) renderDoseGapPanel(); else refreshMasterTabBadge(); }catch(e){}
+  try{ if(document.getElementById('hbig-dose-warning') && document.getElementById('hbig-dose-warning').offsetParent) renderHbigReport(); }catch(e){}
 }
 
 /* ══════════════ 整瓶扣帳：手動開瓶數（兩院區各開一瓶等系統算不到的情況） ══════════════
@@ -15031,6 +15102,7 @@ async function renderHbigReport(){
     });
   }
   lastHbigDoseCounts = doseCounts;
+  try{ hbigGaps = await fetchDoseGaps(monthStart, monthEnd); }catch(e){ hbigGaps = []; }
 
   const { data: manualRows } = await sb.from('monthly_report_manual').select('field_key,value').eq('year_month', ym).eq('report_key','hbig');
   const manual = {}; (manualRows||[]).forEach(m=>manual[m.field_key]=m.value);
@@ -15099,7 +15171,7 @@ async function renderHbigReport(){
   checkHbigDoseSum();
 }
 
-let hbigVacConsumed = 0;
+let hbigVacConsumed = 0, hbigGaps = [];
 function checkHbigDoseSum(){
   const box = document.getElementById('hbig-dose-warning');
   if(!box) return;
@@ -15107,7 +15179,7 @@ function checkHbigDoseSum(){
   document.querySelectorAll('.hbig-manual[data-key^="dose"]').forEach(inp=>{ doseSum += Number(inp.value)||0; });
   if(doseSum !== hbigVacConsumed){
     const diff = Math.abs(hbigVacConsumed - doseSum);
-    box.innerHTML = `<div style="font-size:12px;color:#A32D2D;background:#FBEAEA;border-radius:6px;padding:6px 8px">⚠️ 耗用報表本月實際消耗共 ${hbigVacConsumed} 劑，但第一~四劑合計只有 ${doseSum} 劑，差 ${diff} 劑。可能是某幾筆耗用紀錄沒有「疫苗劑別代碼」或代碼不在1~4範圍，系統抓不到、被算成0，請到「上傳報表」的耗用上傳紀錄，按那幾天的「查看/刪除」，用「💉 劑別」補上。</div>`;
+    box.innerHTML = `<div style="font-size:12px;color:#A32D2D;background:#FBEAEA;border-radius:6px;padding:6px 8px">⚠️ 耗用報表本月實際消耗共 ${hbigVacConsumed} 劑，但第一~四劑合計只有 ${doseSum} 劑，差 ${diff} 劑。可能是某幾筆耗用紀錄沒有「疫苗劑別代碼」或代碼不在1~4範圍，系統抓不到、被算成0，請到「上傳報表」的耗用上傳紀錄，按那幾天的「查看/刪除」，用「💉 劑別」補上。${hbigGaps.length ? `<div style="margin-top:6px;color:#333">差的日子：</div>${hbigGaps.map(x=>`<div style="display:flex;gap:8px;align-items:center;margin-top:4px;flex-wrap:wrap"><span>${+x.date.slice(5,7)}/${+x.date.slice(8,10)}　${frEsc(x.lot)}：耗用 ${x.qty}，劑別合計 ${x.dose}，<b>${x.diff>0?'差 '+x.diff:'多 '+(-x.diff)}</b></span>${doseGapBtn(x)}</div>`).join('')}` : ''}</div>`;
   } else {
     box.innerHTML = `<div style="font-size:12px;color:#1D9E75">✓ 第一~四劑合計（${doseSum}）與本月實際消耗（${hbigVacConsumed}）一致</div>`;
   }
