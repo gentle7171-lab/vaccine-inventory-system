@@ -3406,7 +3406,7 @@ input[type=number]{-moz-appearance:textfield}
       </div>
       <div id="master-panel-reminders" style="display:none">
         <div id="rm-summary" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px;min-height:28px"></div>
-        <div style="font-size:12px;color:#999;margin-bottom:14px">名詞：<b style="color:#666">實品</b>＝盤點數量・<b style="color:#666">系統帳</b>＝月報表算出來的結存・<b style="color:#666">NIIS 帳</b>＝NIIS 結存・<b style="color:#666">耗用</b>＝上傳的耗用報表</div>
+        <div style="font-size:12px;color:#999;margin-bottom:14px">名詞：<b style="color:#666">實品</b>＝盤點數量・<b style="color:#666">系統帳</b>＝月報表算出來的結存・<b style="color:#666">NIIS 帳</b>＝NIIS 結存・<b style="color:#666">院內庫存</b>＝上傳的院內庫存報表・<b style="color:#666">耗用</b>＝上傳的耗用報表</div>
         <div id="rm-gA" style="display:none"><div style="font-size:13px;font-weight:600;color:#888;margin:2px 0 8px">帳對不上（每天看）</div><div class="rm-gb"></div></div>
         <div id="rm-gB" style="display:none"><div style="font-size:13px;font-weight:600;color:#888;margin:6px 0 8px">批號與登記</div><div class="rm-gb"></div></div>
         <div id="rm-gC" style="display:none"><div style="font-size:13px;font-weight:600;color:#888;margin:6px 0 8px">冰箱與撥補</div><div class="rm-gb"></div></div>
@@ -4885,6 +4885,19 @@ async function renderInvList(){
   }
   document.getElementById('inv-status').textContent = (!anyLocked ? '尚未儲存' : hasUnlocked ? '部分品項待補登' : '此分頁已完成盤點') + (whoTxt ? `・盤點人：${whoTxt}` : '');
 
+  // 存檔後又被修改過的：找修改歷程（最早的原始數字、最後一次誰改、原因），數字標紅
+  const invEdits = {};
+  try{
+    const ids = (existing||[]).map(r=>r.record_id);
+    if(ids.length){
+      const [{ data: logs }, un] = await Promise.all([ sb.from('change_logs').select('record_id,old_qty,new_qty,reason,operator,ts').in('record_id', ids).eq('action_type','edit'), getUserNameMap() ]);
+      (logs||[]).sort((a,b)=>String(a.ts||'').localeCompare(String(b.ts||''))).forEach(l=>{
+        const e = invEdits[l.record_id] = invEdits[l.record_id] || { first: l.old_qty, n: 0 };
+        e.n++; e.reason = l.reason || ''; e.who = un[l.operator] || l.operator || ''; e.ts = l.ts || '';
+      });
+    }
+  }catch(e){}
+
   wrap.innerHTML = items.map(it => {
     const name = it.vaccine_master ? it.vaccine_master.tally_name : it.drug_code8;
     const ctx = invLotCtx[it.drug_code8];
@@ -4893,7 +4906,9 @@ async function renderInvList(){
     const prevVal = prevMap[it.drug_code8];
     const prevText = prevVal===undefined ? '—' : prevVal;
     const rowLocked = !!existMap[it.drug_code8];
-    return `<div class="inv-row" style="flex-direction:column;align-items:stretch;gap:6px">
+    const ed = rowLocked ? invEdits[existMap[it.drug_code8].record_id] : null;
+    const edTime = ed && ed.ts ? (()=>{ const d = new Date(ed.ts); return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; })() : '';
+    return `<div class="inv-row" style="flex-direction:column;align-items:stretch;gap:6px${ed?';background:#FFF6F6':''}">
       <div style="display:flex;justify-content:space-between;align-items:baseline">
         <span class="inv-name"${vimgIndex.has(it.drug_code8)?` onclick="vimgShow('${it.drug_code8}', this.dataset.n)" data-n="${String(name).replace(/"/g,'&quot;')}" style="cursor:pointer"`:''}>${name}${vimgIndex.has(it.drug_code8)?' <span style="font-size:14px" title="點藥名看照片">📷</span>':''}${!rowLocked && anyLocked ? ' <span style="font-size:11px;color:#c17a1a">（待補登）</span>' : ''}${invLotSubtitle(ctx, rowLocked)}</span>
         <span style="font-size:12px;color:#999;white-space:nowrap;margin-left:8px">
@@ -4903,7 +4918,7 @@ async function renderInvList(){
       </div>
       <div style="display:flex;gap:8px;align-items:center">
         ${rowLocked
-          ? `<span style="font-size:18px;font-weight:600;color:#888;width:80px;text-align:center">${val}</span>
+          ? `<span style="font-size:18px;font-weight:600;color:${ed?'#C0392B':'#888'};width:80px;text-align:center">${val}</span>
              <span style="font-size:13px;color:#888;flex:1">${noteVal ? '📝 '+noteVal : ''}</span>
              <button class="btn btn-sm" style="font-size:13px;flex-shrink:0" onclick="invEditSaved('${it.drug_code8}', this.dataset.n)" data-n="${String(name).replace(/"/g,'&quot;')}">✏️ 修改</button>`
 
@@ -4914,6 +4929,7 @@ async function renderInvList(){
              <input type="text" class="inv-note" id="inv-note-${it.drug_code8}" value="${noteVal.replace(/"/g,'&quot;')}" placeholder="備註（選填）" style="flex:1;min-width:0;padding:7px 10px;font-size:14px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:8px;border:1px solid #d5d5d5;box-sizing:border-box">`
         }
       </div>
+      ${ed ? `<div style="font-size:12px;color:#C0392B;line-height:1.5">✏️ 修改過${ed.n>1?` ${ed.n} 次`:''}：原本 ${ed.first===null||ed.first===undefined?'—':ed.first} → ${val}${ed.who?`（${frEsc(ed.who)}${edTime?' '+edTime:''}）`:''}${ed.reason?`・原因：${frEsc(ed.reason)}`:''}</div>` : ''}
       ${rowLocked ? '' : invLotInputs(it.drug_code8, ctx)}
     </div>`;
   }).join('');
@@ -5994,6 +6010,9 @@ const RM_TAG = {
   swap:['疑似盤錯批號','#FDECEC','#A32D2D'],
   short:['實品少了','#FFF4E0','#8A5A12'],
   over:['實品多了','#FFF4E0','#8A5A12'],
+  useless:['耗用報表少了','#E6F1FB','#185FA5'],
+  usemore:['耗用報表多了','#E6F1FB','#185FA5'],
+  three:['三個都不一樣','#FDECEC','#A32D2D'],
   other:['批號沒建檔','#F2F2F2','#555'],
   xfer:['撥補換批','#F2F2F2','#666'],
   nowin:['可能是住院用的','#F2F2F2','#666']
@@ -6117,10 +6136,16 @@ async function _fetchTallyCheck(force){
   const [{ data: tl }, { data: tr }, { data: vm }, { data: up }] = await Promise.all([
     fetchAllRows(()=>sb.from('tally_lot_records').select('campus,drug_code8,lot_no,tally_date,qty').gte('tally_date', shiftDate(from,-7)).order('tally_date')),
     fetchAllRows(()=>sb.from('tally_records').select('campus,drug_code8,tally_date,tally_qty').gte('tally_date', shiftDate(today,-45)).order('tally_date')),
-    sb.from('vaccine_master').select('drug_code8,alias_of,niis_declare_timing'),
-    fetchAllRows(()=>sb.from('usage_uploads').select('upload_date,drug_code8').gte('upload_date', from).order('upload_date'))
+    sb.from('vaccine_master').select('drug_code8,alias_of,niis_declare_timing,skip_stock_compare'),
+    fetchAllRows(()=>sb.from('usage_uploads').select('upload_date,drug_code8,usage_qty').gte('upload_date', shiftDate(from,-7)).order('upload_date'))
   ]);
-  const canon = {}, timing = {}; (vm||[]).forEach(v=>{ canon[v.drug_code8] = v.alias_of || v.drug_code8; timing[v.drug_code8] = v.niis_declare_timing==='same_day' ? 'same_day' : 'next_day'; });
+  // 院內庫存報表、各院區耗用、藥庫進退貨：用來分辨「耗用報表的問題」還是「實品的問題」
+  const [{ data: stk }, { data: ulc }, { data: wtx }] = await Promise.all([
+    fetchAllRows(()=>sb.from('stock_uploads').select('drug_code8,station_code,upload_date,stock_qty').gte('upload_date', shiftDate(from,-7)).order('upload_date')),
+    fetchAllRows(()=>sb.from('usage_lot_campus').select('upload_date,drug_code8,campus,qty').gte('upload_date', shiftDate(from,-7)).order('upload_date')),
+    fetchAllRows(()=>sb.from('warehouse_transactions').select('drug_code8,tx_date,reason,qty').eq('campus','wh').in('reason',['receive_import','return_import']).gte('tx_date', shiftDate(from,-7)).order('tx_date'))
+  ]);
+  const canon = {}, timing = {}, skipStock = new Set(); (vm||[]).forEach(v=>{ canon[v.drug_code8] = v.alias_of || v.drug_code8; timing[v.drug_code8] = v.niis_declare_timing==='same_day' ? 'same_day' : 'next_day'; if(v.skip_stock_compare) skipStock.add(v.alias_of || v.drug_code8); });
   // 耗用上傳要照申報時效分開看：當天申報的品項先傳了，不代表隔天申報的品項那天也傳了
   const uploadedBy = { same_day:new Set(), next_day:new Set() };
   (up||[]).forEach(r=>{ uploadedBy[timing[r.drug_code8]||'next_day'].add(r.upload_date); });
@@ -6178,6 +6203,48 @@ async function _fetchTallyCheck(force){
   // 院區對帳已經列出的（同品項、同一天、同批號），這裡不重複列
   let reconAll = []; try{ reconAll = (await fetchCampusRecon()).all || []; }catch(e){}
   const inRecon = (c8, d, lot) => reconAll.some(x=>x.code8===c8 && x.T1===d && x.rows.some(r=>r.lot===lot && r.diff!==0));
+  // ── 品項層級的三方比對：實品（盤點）、院內庫存報表、系統帳，加上從前一次盤點接過來的算式、各地點攤開 ──
+  const STN = { dl:'6101', hw:'6201', wh:'6000' };
+  const stkQ = {}; (stk||[]).forEach(r=>{ const k = cc(r.drug_code8)+'|'+r.station_code+'|'+r.upload_date; stkQ[k] = (stkQ[k]||0) + Number(r.stock_qty||0); });
+  const useC = {}; (ulc||[]).forEach(r=>{ const k = cc(r.drug_code8)+'|'+r.campus+'|'+r.upload_date; useC[k] = (useC[k]||0) + Number(r.qty||0); });
+  const useT = {}; (up||[]).forEach(r=>{ const k = cc(r.drug_code8)+'|'+r.upload_date; useT[k] = (useT[k]||0) + Number(r.usage_qty||0); });
+  const r2 = v => Math.round(v*100)/100;
+  const itemInfo = async (c8, d) => {
+    const cs = camps.filter(c=>usual[c8].has(c));
+    const T = r2(cs.reduce((a,c)=>a+(tot[c8+'|'+c+'|'+d]||0),0));
+    const S = r2((await rptOn(d)).filter(r=>r.code8===c8 && r.sysAtDay!==null).reduce((a,r)=>a+r.sysAtDay,0));
+    const missStk = skipStock.has(c8) ? null : cs.filter(c=>stkQ[c8+'|'+STN[c]+'|'+d]===undefined);
+    const H = (missStk && !missStk.length) ? r2(cs.reduce((a,c)=>a+stkQ[c8+'|'+STN[c]+'|'+d],0)) : null;
+    // 前一次各地點都有盤的那天
+    const pd = Object.keys(tot).filter(k=>k.startsWith(c8+'|')).map(k=>k.split('|').pop()).filter(x=>x<d && cs.every(c=>tot[c8+'|'+c+'|'+x]!==undefined)).sort().reverse()[0] || null;
+    let calc = null;
+    if(pd){
+      const T0 = r2(cs.reduce((a,c)=>a+(tot[c8+'|'+c+'|'+pd]||0),0));
+      let U = 0, IN = 0, OUT = 0;
+      Object.keys(useT).forEach(k=>{ const [c, dd] = k.split('|'); if(c===c8 && dd>pd && dd<=d) U += useT[k]; });
+      (wtx||[]).forEach(x=>{ if(cc(x.drug_code8)===c8 && x.tx_date>pd && x.tx_date<=d){ if(x.reason==='receive_import') IN += Number(x.qty||0); else OUT += Number(x.qty||0); } });
+      calc = { pd, T0, U:r2(U), IN:r2(IN), OUT:r2(OUT), exp: r2(T0+IN-OUT-U) };
+    }
+    const sites = cs.map(c=>{
+      let u = 0; Object.keys(useC).forEach(k=>{ const [cd, cp, dd] = k.split('|'); if(cd===c8 && cp===c && pd && dd>pd && dd<=d) u += useC[k]; });
+      const h = stkQ[c8+'|'+STN[c]+'|'+d];
+      return { c, t0: pd ? (tot[c8+'|'+c+'|'+pd]||0) : null, t1: tot[c8+'|'+c+'|'+d]||0, u: c==='wh' ? null : r2(u), h: (h===undefined || skipStock.has(c8)) ? null : h };
+    });
+    let noWin = 0; Object.keys(useC).forEach(k=>{ const [cd, cp, dd] = k.split('|'); if(cd===c8 && cp==='none' && pd && dd>pd && dd<=d) noWin += useC[k]; });
+    return { T, S, H, missStk, calc, sites, noWin: r2(noWin) };
+  };
+  // 三方判斷：實品＝院內庫存、只有系統帳不同 → 耗用報表的問題；院內庫存＝系統帳、只有實品不同 → 實品的問題
+  const judge = (info) => {
+    const { T, S, H } = info, eq = (a,b) => Math.abs(a-b) < 0.001, f = v => r2(Math.abs(v));
+    if(eq(T,S)) return null;
+    if(H===null) return T<S ? { kind:'short', lines:[`實品少 ${f(T-S)}`, '請覆盤，或查有沒有漏記耗用'] } : { kind:'over', lines:[`實品多 ${f(T-S)}`, '請覆盤，或查有沒有多記耗用、漏記進貨'] };
+    if(eq(T,H)) return T<S
+      ? { kind:'useless', lines:[`耗用報表少 ${f(S-T)}`, '實品跟院內庫存一樣（院內已扣帳），但耗用報表沒有這幾支。', '可能是醫療端沒按給藥紀錄：請補給藥紀錄，再重新上傳那天的耗用。'] }
+      : { kind:'usemore', lines:[`耗用報表多 ${f(T-S)}`, '實品跟院內庫存一樣，但耗用報表比院內扣帳多。', '請查耗用報表有沒有重複或打錯。'] };
+    if(eq(H,S)) return T<S ? { kind:'short', lines:[`實品少 ${f(T-S)}`, '院內庫存跟系統帳一樣，只有實品不同。', '請覆盤，或查有沒有打了沒扣帳。'] }
+                           : { kind:'over', lines:[`實品多 ${f(T-S)}`, '院內庫存跟系統帳一樣，只有實品不同。', '請覆盤。'] };
+    return { kind:'three', lines:[`實品 ${T}、院內庫存 ${H}、系統帳 ${S}，三個都不一樣`, '先覆盤，再查耗用報表。'] };
+  };
   const list = [], skipped = [];
   for(const c8 of [...reportCodes]){
     if(!usual[c8]) continue;
@@ -6217,21 +6284,37 @@ async function _fetchTallyCheck(force){
         lines:[`${over.lotNo} 實品多 ${n}`, `${under.lotNo} 實品少 ${n}`, `請${whoTxt||''}覆盤批號，或查耗用批號有沒有記錯`],
         prevLine, consec: (prevBad.has(over.lotNo) && prevBad.has(under.lotNo)) ? 2 : 1 });
     }
-    // 其他對不上的批號：實品比系統帳多或少
-    mm.filter(x=>!used.has(x.lotNo)).forEach(x=>{
-      const f = v => Math.round(Math.abs(v)*100)/100;
-      let kind, lines;
-      if(x.sys===null){ kind = 'other'; lines = ['系統帳沒有這個批號', '請確認批號有沒有建檔、盤點的批號有沒有打錯']; }
-      else if(x.tally < x.sys){ kind = 'short'; lines = [`實品少 ${f(x.tally-x.sys)}`, '請覆盤，或查有沒有漏記耗用']; }
-      else { kind = 'over'; lines = [`實品多 ${f(x.tally-x.sys)}`, '請覆盤，或查有沒有多記耗用、漏記進貨']; }
-      const p = prevTally(x.lotNo);
-      const prevLine = p ? `前一次盤點（${md(p.d)}）：${camps.filter(c=>p.v[c]!==undefined).map(c=>`${CAMPUS_LABEL[c]} ${p.v[c]}`).join('、')}` : '';
-      list.push({ date:d, name:nameOf[c8]||c8, kind, lots:[x], lines, prevLine, consec: prevBad.has(x.lotNo) ? 2 : 1 });
-    });
+    // 其他對不上的批號：用品項層級的三方比對判斷（同一品項只放一筆，把對不上的批號列在一起）
+    const rest = mm.filter(x=>!used.has(x.lotNo));
+    const others = rest.filter(x=>x.sys===null), normal = rest.filter(x=>x.sys!==null);
+    others.forEach(x=>list.push({ date:d, name:nameOf[c8]||c8, kind:'other', lots:[x], lines:['系統帳沒有這個批號', '請確認批號有沒有建檔、盤點的批號有沒有打錯'], prevLine:'', consec: prevBad.has(x.lotNo) ? 2 : 1 }));
+    if(normal.length){
+      const info = await itemInfo(c8, d);
+      let j = judge(info);
+      if(!j){ // 品項總數對得上、只有批號之間不一樣
+        j = { kind:'swap', lines:['品項總數對得上，批號之間不一樣', '請覆盤批號，或查耗用批號有沒有記錯'] };
+      }
+      list.push({ date:d, name:nameOf[c8]||c8, kind:j.kind, lots:normal, lines:j.lines, prevLine:'', info, consec: normal.some(x=>prevBad.has(x.lotNo)) ? 2 : 1 });
+    }
   }
   list.sort((a,b)=>(b.consec-a.consec) || a.name.localeCompare(b.name));
   tallyChkCache = { list, skipped, camps, badge: list.length }; tallyChkAt = Date.now();
   return tallyChkCache;
+}
+// 全院對帳每一筆下面的細節：品項總數三方比對、從前一次盤點接過來的算式、各地點攤開
+function tcInfoHTML(info, d){
+  const md = x => `${+x.slice(5,7)}/${+x.slice(8,10)}`, cn = CAMPUS_LABEL;
+  const { T, S, H, missStk, calc, sites, noWin } = info;
+  const eqc = (a,b) => a!==null && b!==null && Math.abs(a-b)<0.001;
+  let h = `<div style="margin-top:6px;padding:6px 10px;background:#F7F8FA;border-radius:8px;font-size:13px;line-height:1.8">
+    <div>品項總數：實品 <b>${T}</b>・院內庫存 <b>${H===null?'—':H}</b>・系統帳 <b>${S}</b>${H===null&&missStk&&missStk.length?`<span style="color:#999">（缺${missStk.map(c=>cn[c]).join('、')}庫存報表）</span>`:''}</div>`;
+  if(calc) h += `<div>${md(calc.pd)} 盤點 ${calc.T0}${calc.IN?` ＋ 進貨 ${calc.IN}`:''}${calc.OUT?` − 退貨 ${calc.OUT}`:''} − 耗用 ${calc.U} ＝ 應剩 <b>${calc.exp}</b> → ${md(d)} 盤到 <b>${T}</b>${eqc(calc.exp,T)?' <span style="color:#3B6D11">✔</span>':` <span style="color:#A32D2D;font-weight:600">${T>calc.exp?'多':'少'} ${Math.round(Math.abs(T-calc.exp)*100)/100}</span>`}</div>`;
+  h += `<table style="width:100%;border-collapse:collapse;margin-top:4px;font-size:12px">
+    <tr style="color:#888"><td>地點</td><td class="c">${calc?md(calc.pd)+' 盤點':'前次'}</td><td class="c">${md(d)} 盤點</td><td class="c">打掉</td><td class="c">院內庫存</td><td>盤點 vs 院內</td></tr>
+    ${sites.map(x=>`<tr style="border-top:1px solid #eee"><td>${cn[x.c]}</td><td class="c">${x.t0===null?'—':x.t0}</td><td class="c">${x.t1}</td><td class="c">${x.u===null?'—':x.u}</td><td class="c">${x.h===null?'—':x.h}</td>
+      <td style="${x.h!==null&&!eqc(x.h,x.t1)?'color:#A32D2D;font-weight:600':'color:#3B6D11'}">${x.h===null?'<span style="color:#bbb">—</span>':eqc(x.h,x.t1)?'一樣':`盤點${x.t1>x.h?'多':'少'} ${Math.round(Math.abs(x.t1-x.h)*100)/100}`}</td></tr>`).join('')}
+  </table>${noWin?`<div style="color:#999;font-size:12px">另有沒有窗口（未分院區）的耗用 ${noWin}</div>`:''}</div>`;
+  return h;
 }
 async function renderTallyChkPanel(){
   const panel = document.getElementById('tallychk-panel'); if(!panel) return;
@@ -6243,13 +6326,13 @@ async function renderTallyChkPanel(){
   const { list, skipped, camps, badge } = res;
   const md = d => `${+d.slice(5,7)}/${+d.slice(8,10)}`;
   document.getElementById('tallychk-count-badge').textContent = list.length ? `（${list.length}筆）` : '';
-  document.getElementById('tallychk-sub').innerHTML = '比：全院實品（斗六＋虎尾＋藥庫）vs 系統帳。<br>每個品項用「耗用已上傳、平常有盤的地點都同一天分批號盤齊」的最近一天；院區對帳已經列出的批號，這裡不重複列。';
+  document.getElementById('tallychk-sub').innerHTML = '比：全院實品（斗六＋虎尾＋藥庫）vs 系統帳，再對照院內庫存報表分辨是「耗用報表」還是「實品」的問題。<br>每個品項用「耗用已上傳、平常有盤的地點都同一天分批號盤齊」的最近一天；院區對帳已經列出的批號，這裡不重複列。';
   masterBadgeTally = badge; refreshMasterTabBadge(masterBadgeHis);
   const v = x => (x===null||x===undefined) ? '<span style="color:#bbb">—</span>' : x;
   const tag = RM_TAG;
   const stack = arr => arr.map(x=>`<div style="line-height:1.9">${x}</div>`).join('');
   let h = list.length ? `<div class="tbl-wrap"><table data-nosort style="font-size:15px">
-    <thead><tr><th class="c">盤點日</th><th>品項／批號</th><th class="c">實品</th><th class="c">系統帳</th><th>判斷</th></tr></thead>
+    <thead><tr><th class="c">盤點日</th><th>品項／批號</th><th class="c">實品</th><th class="c">系統帳</th><th style="min-width:300px">判斷</th></tr></thead>
     <tbody>${list.map(r=>{ const t = tag[r.kind];
       return `<tr style="${r.consec>=2?'background:#FFFBF0':''}">
       <td class="c" style="vertical-align:top">${md(r.date)}</td>
@@ -6259,8 +6342,9 @@ async function renderTallyChkPanel(){
       <td style="vertical-align:top;font-size:14px;line-height:1.7">
         <span style="background:${t[1]};color:${t[2]};padding:1px 8px;border-radius:6px;font-size:12px;font-weight:600">${t[0]}</span>
         <span style="font-size:12px;color:${r.consec>=2?'#A32D2D':'#999'};margin-left:4px">${r.consec>=2?'連續 2 天以上':'第 1 天'}</span>
-        ${r.lines.map(l=>`<div>${l}</div>`).join('')}
+        ${r.lines.map((l,i)=>`<div style="${i===0?'font-weight:600':''}">${l}</div>`).join('')}
         ${r.prevLine?`<div style="font-size:12px;color:#999">${r.prevLine}</div>`:''}
+        ${r.info ? tcInfoHTML(r.info, r.date) : ''}
       </td></tr>`; }).join('')}</tbody></table></div>
     <div style="font-size:12px;color:#999;margin-top:6px;line-height:1.7">「第 1 天／連續 2 天以上」是對不上的天數，連續好幾天的排在最上面。<br>「實品」下面的小字是各地點當天盤的數量。</div>`
     : '<div style="padding:12px;text-align:center;color:#bbb;font-size:14px">有比到的品項，實品都跟系統帳一樣</div>';
