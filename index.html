@@ -6571,17 +6571,23 @@ function renderFridge(){
   const packHtml = `<div style="background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:14px">
     <div style="font-size:15px;font-weight:600;color:#1B3A6B;margin-bottom:6px">❄️ ${ym.replace('-','/')} 冷凍片 <span style="font-size:12px;font-weight:400;color:#999">照下面各層填的效期自動整理，共 ${pkTotal} 片</span></div>
     ${pg.length>9?`<div style="font-size:13px;color:#A32D2D;margin-bottom:6px">有 ${pg.length} 種效期，月報表冷凍片欄位只有 9 格，第 10 種以後不會印出。</div>`:''}
-    ${pg.length ? `<table style="border-collapse:collapse;font-size:14px;width:auto"><thead><tr style="color:#999;font-size:12px">
-        <th style="text-align:left;font-weight:400;padding:4px 16px 4px 0">效期</th><th style="font-weight:400;padding:4px 16px 4px 0">片數</th><th style="text-align:left;font-weight:400;padding:4px 16px 4px 0">放在哪</th><th style="font-weight:400;padding:4px 0">破損</th></tr></thead>
-      <tbody>${pg.map(x=>`<tr style="border-top:1px solid #f0f0f0">
-        <td style="padding:6px 16px 6px 0;font-weight:600;white-space:nowrap">${x.exp?frEsc(x.exp):'<span style="color:#C77700">未填效期</span>'}</td>
-        <td style="padding:6px 16px 6px 0;text-align:center">${x.count}</td>
-        <td style="padding:6px 16px 6px 0;color:#666;line-height:1.6">${Object.entries(x.locs).map(([l,c])=>`${frEsc(l)}${c>1?` ×${c}`:''}`).join('<br>')}</td>
-        <td style="padding:6px 0"><select class="inp" style="width:58px;font-size:13px;padding:1px 4px;height:26px" onchange="frPackGroupBroken('${frEsc(x.exp)}',this.value)"><option${x.broken!=='是'?' selected':''}>否</option><option${x.broken==='是'?' selected':''}>是</option></select></td></tr>`).join('')}</tbody></table>`
+    ${pg.length ? `<table style="border-collapse:collapse;font-size:14px;width:100%;table-layout:fixed">
+      <colgroup><col style="width:96px"><col style="width:64px"><col><col style="width:84px"></colgroup>
+      <thead><tr style="color:#999;font-size:12px;border-bottom:1px solid #e8e8e8">
+        <th style="text-align:left;font-weight:400;padding:4px 8px 6px 0">效期</th><th style="text-align:center;font-weight:400;padding:4px 8px 6px">片數</th><th style="text-align:left;font-weight:400;padding:4px 8px 6px">放在哪</th><th style="text-align:center;font-weight:400;padding:4px 0 6px">破損</th></tr></thead>
+      <tbody>${pg.map(x=>{
+        // 同一台冰箱放一行：「藥庫冰箱7　第2層、第5層 ×2」
+        const byF = {}; Object.entries(x.locs).forEach(([l,c])=>{ const m = String(l).match(/^(.*?)\s*(第\d+層)$/); const fn = m ? m[1] : l, ly = m ? m[2] : ''; (byF[fn] = byF[fn] || []).push(ly + (c>1?` ×${c}`:'')); });
+        return `<tr style="border-top:1px solid #f0f0f0">
+        <td style="padding:8px 8px 8px 0;font-weight:600;white-space:nowrap;vertical-align:top">${x.exp?frEsc(x.exp):'<span style="color:#C77700">未填效期</span>'}</td>
+        <td style="padding:8px;text-align:center;vertical-align:top">${x.count}</td>
+        <td style="padding:8px;color:#555;line-height:1.7;vertical-align:top">${Object.entries(byF).map(([fn,ls])=>`<div><span style="color:#1B3A6B;font-weight:600">${frEsc(fn)}</span>　${ls.map(frEsc).join('、')}</div>`).join('')}</td>
+        <td style="padding:6px 0;text-align:center;vertical-align:top"><select class="inp" style="width:64px;font-size:13px;padding:1px 4px;height:28px" onchange="frPackGroupBroken('${frEsc(x.exp)}',this.value)"><option${x.broken!=='是'?' selected':''}>否</option><option${x.broken==='是'?' selected':''}>是</option></select></td></tr>`; }).join('')}</tbody></table>`
       : '<div style="font-size:13px;color:#bbb">還沒有冷凍片，在下面各層按「＋ 冷凍片」填效期</div>'}
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-      <input class="inp" style="flex:1;min-width:180px;font-size:14px" placeholder="破裂時間" value="${frEsc(frMonth.breakTime)}" onchange="frMonth.breakTime=this.value;frSaveMonthSoon()">
-      <input class="inp" style="flex:2;min-width:240px;font-size:14px" placeholder="破裂原因：哪種疫苗、凍片破裂、破裂幾片" value="${frEsc(frMonth.breakReason)}" onchange="frMonth.breakReason=this.value;frSaveMonthSoon()">
+    <div style="display:grid;grid-template-columns:96px 1fr 2fr;gap:8px;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid #e8e8e8">
+      <span style="font-size:13px;color:#888">破裂紀錄</span>
+      <input class="inp" style="font-size:14px;min-width:0" placeholder="破裂時間" value="${frEsc(frMonth.breakTime)}" onchange="frMonth.breakTime=this.value;frSaveMonthSoon()">
+      <input class="inp" style="font-size:14px;min-width:0" placeholder="破裂原因：哪種疫苗、凍片破裂、破裂幾片" value="${frEsc(frMonth.breakReason)}" onchange="frMonth.breakReason=this.value;frSaveMonthSoon()">
     </div></div>`;
   const cards = frCfg.fridges.map(f=>{
     const { w, rank, map } = frWarnings(f);
@@ -7526,7 +7532,9 @@ function vimgResize(file){
     fr.onload = () => { const img = new Image(); img.onerror = rej; img.onload = () => {
       const max = 1000, k = Math.min(1, max/Math.max(img.width, img.height));
       const c = document.createElement('canvas'); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const cx = c.getContext('2d');
+      cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);  // 透明背景的 PNG 轉 JPG 時填白底，不然會變黑
+      cx.drawImage(img, 0, 0, c.width, c.height);
       let q = 0.75, out = c.toDataURL('image/jpeg', q);
       while(out.length > 140000 && q > 0.35){ q -= 0.1; out = c.toDataURL('image/jpeg', q); }
       res(out);
