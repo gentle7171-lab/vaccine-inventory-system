@@ -5255,25 +5255,66 @@ function xlFileLabel(){
   if(sec){ sec.querySelectorAll('.subtab.active').forEach(st=>{ if(st.offsetParent) parts.push(st.textContent.trim()); }); }
   return parts.join('_').replace(/[\\/:*?"<>|\s]+/g,'').replace(/[^\p{L}\p{N}_-]/gu,'') || '匯出';
 }
+// 表頭有兩層（例如「斗六」底下「盤點／報表／狀態」）：照 colspan／rowspan 攤平，每欄名稱＝上層＋下層（斗六 盤點）
+function xlHeadNames(tbl){
+  const trs = [...tbl.querySelectorAll('thead tr')]; if(!trs.length) return null;
+  const grid = [];
+  trs.forEach((tr, ri)=>{
+    grid[ri] = grid[ri] || []; let ci = 0;
+    [...tr.children].filter(x=>x.tagName==='TH'||x.tagName==='TD').forEach(th=>{
+      while(grid[ri][ci]!==undefined) ci++;
+      const cs = parseInt(th.getAttribute('colspan')||'1'), rs = parseInt(th.getAttribute('rowspan')||'1'), t = xlCellParts(th).join('');
+      for(let r=0;r<rs;r++) for(let c=0;c<cs;c++){ grid[ri+r] = grid[ri+r] || []; grid[ri+r][ci+c] = t; }
+      ci += cs;
+    });
+  });
+  const n = Math.max(...grid.map(r=>r.length));
+  return [...Array(n).keys()].map(c=>{ const seen = []; grid.forEach(r=>{ const v = r[c]; if(v && !seen.includes(v)) seen.push(v); }); return seen.join(' '); });
+}
+// 格子裡有標了 data-xl="欄位名稱" 的內容（例如 批號、庫存碼、藥品8碼）：照標的名稱各自一欄，欄名跟疫苗主檔一致
+function xlCellLabeled(td){
+  if(!td.querySelector('[data-xl]')) return null;
+  const out = {}, c = td.cloneNode(true);
+  c.querySelectorAll('button,script,style,.no-export').forEach(e=>e.remove());
+  c.querySelectorAll('[data-xl]').forEach(e=>{ const k = e.getAttribute('data-xl'), v = e.textContent.replace(/[☰⋮⠿▸▾↳]/g,'').replace(/\s+/g,' ').trim(); if(v) out[k] = out[k] ? out[k]+' '+v : v; e.remove(); });
+  const rest = c.textContent.replace(/[☰⋮⠿▸▾↳]/g,'').replace(/\s+/g,' ').trim(); if(rest) out[''] = rest;
+  Object.keys(out).forEach(k=>out[k] = xlNum(out[k]));
+  return out;
+}
 function exportTableExcel(tbl){
-  // 先把每一格拆成多行，表頭一列、資料列各自記錄
-  let head = null; const body = [];
+  const headN = xlHeadNames(tbl);
+  const body = [];
   tbl.querySelectorAll('tr').forEach(tr=>{
+    if(tr.closest('thead')) return;
     if(tr.offsetParent===null && tr.closest('tbody')) return; // 篩選隱藏的列不匯出
     const cells = [...tr.children].filter(x=>x.tagName==='TD'||x.tagName==='TH');
     if(!cells.length) return;
     const row = [];
-    cells.forEach(td=>{ row.push(xlCellParts(td)); const span = parseInt(td.getAttribute('colspan')||'1'); for(let i=1;i<span;i++) row.push([]); });
-    if(!head && tr.closest('thead')) head = row.map(p=>p.join(' '));
-    else body.push(row);
+    cells.forEach(td=>{ const lab = xlCellLabeled(td); row.push(lab ? { lab } : { parts: xlCellParts(td) }); const span = parseInt(td.getAttribute('colspan')||'1'); for(let i=1;i<span;i++) row.push({ parts:[] }); });
+    body.push({ tr, row });
   });
-  if(!body.length){ alert('這張表目前沒有資料可以匯出'); return; }
-  if(!head) head = body.shift().map(p=>p.join(' '));
-  // 每一欄最多拆成幾行 → 就展開成幾欄（例如「品項」→ 品項、品項(2)）
-  const nCol = Math.max(head.length, ...body.map(r=>r.length));
-  const widths = [...Array(nCol).keys()].map(i=>Math.max(1, ...body.map(r=>(r[i]||[]).length)));
-  const rows = [ head.length ? [].concat(...widths.map((w,i)=>(h => { const sp = h.split(/[／/]/).map(x=>x.trim()); return [...Array(w).keys()].map(k=> sp.length===w ? sp[k] : (k===0 ? h : `${h}(${k+1})`)); })(head[i]||''))) : [] ]
-    .concat(body.map(r=>[].concat(...widths.map((w,i)=>[...Array(w).keys()].map(k=>{ const v = (r[i]||[])[k]; return v===undefined ? '' : v; })))));
+  const rowsB = body.map(b=>b.row);
+  let head = headN;
+  if(!rowsB.length){ alert('這張表目前沒有資料可以匯出'); return; }
+  if(!head){ const f = rowsB.shift(); head = f.map(c=>c.lab ? Object.values(c.lab).join(' ') : c.parts.join(' ')); }
+  // 每一欄要展開成哪幾欄：有標名稱的照名稱；沒標的照拆出的行數（品項、品項(2)…）
+  const nCol = Math.max(head.length, ...rowsB.map(r=>r.length));
+  const plan = [...Array(nCol).keys()].map(i=>{
+    const h = head[i] || '';
+    if(rowsB.some(r=>r[i] && r[i].lab)){
+      const keys = []; rowsB.forEach(r=>{ const c = r[i]; if(!c) return; const ks = c.lab ? Object.keys(c.lab) : (c.parts.length ? [''] : []); ks.forEach(k=>{ if(!keys.includes(k)) keys.push(k); }); });
+      keys.sort((a,b)=>(a===''?-1:0)-(b===''?-1:0));
+      return { keys, names: keys.map(k=>k==='' ? h : k) };
+    }
+    const w = Math.max(1, ...rowsB.map(r=>(r[i] && r[i].parts ? r[i].parts.length : 0)));
+    const sp = h.split(/[／/]/).map(x=>x.trim());
+    return { w, names: [...Array(w).keys()].map(k=> sp.length===w ? sp[k] : (k===0 ? h : `${h}(${k+1})`)) };
+  });
+  const rows = [ [].concat(...plan.map(p=>p.names)) ].concat(rowsB.map(r=>[].concat(...plan.map((p,i)=>{
+    const c = r[i];
+    if(p.keys) return p.keys.map(k=>{ if(!c) return ''; if(c.lab) return c.lab[k]===undefined ? '' : c.lab[k]; return k==='' ? c.parts.join(' ') : ''; });
+    return [...Array(p.w).keys()].map(k=>{ const v = c && c.parts ? c.parts[k] : undefined; return v===undefined ? '' : v; });
+  }))));
   // 去掉整欄都是空白的欄位（例如勾選框、操作按鈕欄）
   const w = Math.max(...rows.map(r=>r.length));
   const keep = [...Array(w).keys()].filter(i=>rows.slice(1).some(r=>r[i]!==undefined && r[i]!==''));
@@ -5859,7 +5900,7 @@ async function renderExpiryPanel(){
       const statusText = it.expired ? `已過期 ${Math.abs(it.daysLeft)} 天` : `剩 ${it.daysLeft} 天`;
       const color = it.expired ? '#A32D2D' : '#C77700';
       return `<tr>
-        <td>${it.name}<div style="font-size:11px;color:#999;font-family:monospace">${it.drug_code8}</div></td>
+        <td><span data-xl="盤點表名稱">${it.name}</span><div data-xl="藥品8碼" style="font-size:11px;color:#999;font-family:monospace">${it.drug_code8}</div></td>
         <td>${CAMPUS_LABEL[it.campus]||it.campus}</td>
         <td style="font-family:monospace">${it.lot_no}</td>
         <td>${it.expiry_date}</td>
@@ -7713,7 +7754,7 @@ async function renderStaffCampusPanel(){
     <thead><tr><th style="width:110px;font-size:14px">耗用日期</th><th style="font-size:14px">品項</th><th class="c" style="font-size:14px">耗用</th><th class="c" style="font-size:14px">已登記</th><th style="width:110px"></th></tr></thead>
     <tbody>${pending.map(p=>{
       const arg = JSON.stringify({date:p.date, code8:p.code8, total:p.total, dl:null, name:p.name}).replace(/'/g,'');
-      return `<tr><td style="font-size:14px">${p.date}</td><td>${p.name}<div style="font-size:12px;color:#bbb">${p.code8}</div></td>
+      return `<tr><td style="font-size:14px">${p.date}</td><td><span data-xl="盤點表名稱">${p.name}</span><div data-xl="藥品8碼" style="font-size:12px;color:#bbb">${p.code8}</div></td>
         <td class="c">${p.total}</td><td class="c" style="color:${p.registered===null?'#bbb':'#A32D2D'}">${p.registered===null?'—':p.registered+'（對不上）'}</td>
         <td><button class="btn btn-sm" style="font-size:13px" onclick='registerStaffCampus(${arg})'>登記</button></td></tr>`;
     }).join('')}</tbody></table></div>`;
@@ -7748,7 +7789,7 @@ async function renderManualEditPanel(){
       const arg = JSON.stringify({date:r.upload_date, code8:r.drug_code8, lot:r.lot_no||'', name:v.tally_name||r.drug_code8}).replace(/'/g,'');
       return `<tr>
         <td style="font-size:14px">${r.upload_date}</td>
-        <td style="font-size:15px">${v.tally_name||r.drug_code8}<div style="font-size:12px;color:#bbb">${r.drug_code8}</div></td>
+        <td style="font-size:15px"><span data-xl="盤點表名稱">${v.tally_name||r.drug_code8}</span><div data-xl="藥品8碼" style="font-size:12px;color:#bbb">${r.drug_code8}</div></td>
         <td style="font-family:monospace;font-size:13px">${r.lot_no||'—'}</td>
         <td class="c">${r.original_qty}</td>
         <td class="c" style="font-weight:600;color:#1B3A6B">${r.manual_qty}</td>
@@ -7832,7 +7873,7 @@ async function renderLabFormPanel(){
       const v = vmap[r.drug_code8]||{};
       return `<tr>
         <td style="font-size:15px">${r.upload_date}</td>
-        <td style="font-size:16px">${v.tally_name||r.drug_code8}${v.stock_code4?`<div style="font-size:12px;color:#999">${v.stock_code4}</div>`:''}<div style="font-size:12px;color:#bbb">${r.drug_code8}</div></td>
+        <td style="font-size:16px"><span data-xl="盤點表名稱">${v.tally_name||r.drug_code8}</span>${v.stock_code4?`<div data-xl="庫存碼" style="font-size:12px;color:#999">${v.stock_code4}</div>`:''}<div data-xl="藥品8碼" style="font-size:12px;color:#bbb">${r.drug_code8}</div></td>
         <td class="c" style="font-size:16px">${r.qty}</td>
         <td><button class="btn btn-sm" style="font-size:13px;color:#A32D2D;border-color:#f0c0c0" onclick="markLabFormDone([{upload_date:'${r.upload_date}',drug_code8:'${r.drug_code8}'}])">尚未收齊，收好點我</button></td>
       </tr>`;
@@ -8068,7 +8109,7 @@ async function renderRestockPanel(){
           fefoHtml = '<span style="color:#bbb;font-size:14px">已達回補目標</span>';
         }
         return `<tr>
-          <td style="font-size:16px">${r.tally_name}${r.stock_code4?`<div style="font-size:13px;color:#999">${r.stock_code4}</div>`:''}</td>
+          <td style="font-size:16px"><span data-xl="盤點表名稱">${r.tally_name}</span>${r.stock_code4?`<div data-xl="庫存碼" style="font-size:13px;color:#999">${r.stock_code4}</div>`:''}</td>
           <td style="font-family:monospace;font-size:15px">${r.drug_code8}</td>
           <td class="c" style="color:#A32D2D;font-weight:600;font-size:17px">${r.currentQty}</td>
           <td class="c" style="font-size:16px">${r.dl_reorder_point}</td>
@@ -8348,10 +8389,10 @@ function renderOverviewRows(){
     const lots = ovLotMap[r.code8] || [], multi = lots.length>=2, open = multi && ovLotOpen.has(r.code8);
     const lotCell = (l, c) => `<td class="c ovc-${c}" style="font-size:14px;color:#555">${l[c]===undefined?'<span style="color:#ccc">—</span>':l[c]}</td><td class="ovc-${c}"></td><td class="ovc-${c}"></td>`;
     const subRows = open ? lots.map(l=>`<tr class="ov-sub" style="background:#fafaf8">
-      <td class="ov-name" style="padding-left:30px;font-size:13px;color:#555"><span style="font-family:monospace">↳ ${l.lot}</span>${l.exp?`<span style="color:#aaa;margin-left:6px">效期 ${fmtExp(l.exp)}</span>`:''}</td>
+      <td class="ov-name" style="padding-left:30px;font-size:13px;color:#555"><span style="font-family:monospace">↳ <span data-xl="批號">${l.lot}</span></span>${l.exp?`<span style="color:#aaa;margin-left:6px"><span class="no-export">效期 </span><span data-xl="效期">${fmtExp(l.exp)}</span></span>`:''}</td>
       ${lotCell(l,'dl')}${lotCell(l,'hw')}${lotCell(l,'wh')}<td></td><td></td></tr>`).join('') : '';
     return `<tr draggable="false" data-code8="${r.code8}" ondragstart="ovItemDragStart(event)" ondragover="ovRowDragOver(event)" ondragleave="ovRowDragLeave(event)" ondrop="ovRowDrop(event)" ondragend="ovDragEnd()" style="border-top:2px solid transparent;border-bottom:2px solid transparent">
-      <td class="ov-name" style="font-size:15px"><span style="color:#bbb;margin-right:4px;cursor:grab" onmousedown="this.closest('tr').setAttribute('draggable','true')">☰</span>${multi?`<span style="cursor:pointer;color:#1B3A6B;margin-right:4px" onclick="ovToggleLots('${r.code8}')" title="展開各批號">${open?'▾':'▸'}</span>`:''}<span${multi?` style="cursor:pointer" onclick="ovToggleLots('${r.code8}')"`:''}>${r.name}</span>${multi?`<div style="font-size:12px;color:#999;padding-left:18px">${lots.length} 個批號</div>`:''}${lots.length===1?`<div style="font-size:12px;color:#999;padding-left:18px;font-family:monospace">${lots[0].lot}</div>`:''}${r.code4?`<div style="font-size:12px;color:#999;padding-left:18px">${r.code4}</div>`:''}<div style="font-size:12px;color:#bbb;padding-left:18px">${r.code8}</div></td>
+      <td class="ov-name" style="font-size:15px"><span style="color:#bbb;margin-right:4px;cursor:grab" onmousedown="this.closest('tr').setAttribute('draggable','true')">☰</span>${multi?`<span style="cursor:pointer;color:#1B3A6B;margin-right:4px" onclick="ovToggleLots('${r.code8}')" title="展開各批號">${open?'▾':'▸'}</span>`:''}<span${multi?` style="cursor:pointer" onclick="ovToggleLots('${r.code8}')"`:''} data-xl="盤點表名稱">${r.name}</span>${multi?`<div data-xl="批號" style="font-size:12px;color:#999;padding-left:18px">${lots.length} 個批號</div>`:''}${lots.length===1?`<div data-xl="批號" style="font-size:12px;color:#999;padding-left:18px;font-family:monospace">${lots[0].lot}</div>`:''}${r.code4?`<div data-xl="庫存碼" style="font-size:12px;color:#999;padding-left:18px">${r.code4}</div>`:''}<div data-xl="藥品8碼" style="font-size:12px;color:#bbb;padding-left:18px">${r.code8}</div></td>
       ${campCells(dl,'dl')}${campCells(hw,'hw')}${campCells(wh,'wh')}
       ${sumCells(r)}
       <td class="c"><button class="btn btn-sm" style="font-size:15px;padding:2px 8px;${r.note?'background:#FFF4D6;border-color:#E8C46A':'opacity:.45'}" title="${r.note?r.note.replace(/"/g,'&quot;'):'寫備註'}" onclick="ovEditNote('${r.code8}')">📝</button></td>
@@ -10712,7 +10753,7 @@ function askUsageConflictMode(conflicts){
       const same = c.oldQty===c.newQty;
       return `<tr>
         <td style="padding:6px 8px;font-size:13px;white-space:nowrap">${c.date}</td>
-        <td style="padding:6px 8px;font-size:13px">${c.name}<div style="font-size:11px;color:#999">${c.code8}</div></td>
+        <td style="padding:6px 8px;font-size:13px"><span data-xl="盤點表名稱">${c.name}</span><div data-xl="藥品8碼" style="font-size:11px;color:#999">${c.code8}</div></td>
         <td style="padding:6px 8px;font-size:13px;text-align:center">${c.oldQty}${c.manual?'<div style="font-size:11px;color:#C77700;white-space:nowrap">✏️ 你手動改過</div>':''}</td>
         <td style="padding:6px 8px;font-size:13px;text-align:center;${same?'':'color:#A32D2D;font-weight:600'}">${c.newQty}</td>
         <td style="padding:6px 8px">
@@ -12853,7 +12894,7 @@ async function renderNiisStockCheck(vmaster, date, prevDate){
 
   function rowHtml(r){
     return `<tr>
-    <td style="font-size:14px">${r.tally_name||r.niis_name||r.drug_code8}${r.stock_code4?`<div style="font-size:12px;color:#999">${r.stock_code4}</div>`:''}<div style="font-size:12px;color:#bbb">${r.drug_code8}</div>${r.skip_stock_compare?'<div style="font-size:11px;color:#1B3A6B">（依盤點量核對）</div>':''}${r.fallback?'<div style="font-size:11px;color:#C77700" title="當天庫存報表還沒上傳齊，先用三站盤點核對；報表補齊後重新查詢會改回用報表">（報表未齊，先用盤點量核對）</div>':''}</td>
+    <td style="font-size:14px"><span data-xl="盤點表名稱">${r.tally_name||r.niis_name||r.drug_code8}</span>${r.stock_code4?`<div data-xl="庫存碼" style="font-size:12px;color:#999">${r.stock_code4}</div>`:''}<div data-xl="藥品8碼" style="font-size:12px;color:#bbb">${r.drug_code8}</div>${r.skip_stock_compare?'<div style="font-size:11px;color:#1B3A6B">（依盤點量核對）</div>':''}${r.fallback?'<div style="font-size:11px;color:#C77700" title="當天庫存報表還沒上傳齊，先用三站盤點核對；報表補齊後重新查詢會改回用報表">（報表未齊，先用盤點量核對）</div>':''}</td>
     <td style="font-size:14px">${r.target_date}${r.baseDate && r.gapDays>1 ? `<br><span style="font-size:11px;color:#999">（比對基準：${r.baseDate}，橫跨${r.gapDays}天）</span>` : ''}</td>
     <td class="c">${r.prevTotal===null?'—':r.prevTotal}</td>
     <td class="c">${(r.txIn||r.txOut) ? `<span style="color:#1B7A4C">+${r.txIn}</span> / <span style="color:#A32D2D">-${r.txOut}</span>` : '—'}</td>
