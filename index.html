@@ -3394,16 +3394,34 @@ input[type=number]{-moz-appearance:textfield}
         </div>
       </div>
       <div id="master-panel-fridge" style="display:none">
-        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px">
-          <input type="month" id="fr-month" class="inp" style="width:160px" onchange="frLoadMonth()">
-          <input type="text" id="fr-hosp" class="inp" style="width:160px" placeholder="院所名稱" onchange="frSaveHosp(this.value)" title="月報表上的院所名稱">
-          <button class="btn btn-sm" onclick="frAllColor('A-')" title="還沒填的變色情況都填 A-">變色空白的都填 A-</button>
-          <button class="btn btn-sm" onclick="frExportMonth()">📥 匯出月報表</button>
-          <button class="btn btn-sm" onclick="frOpenCalib()">🌡 季溫度校正</button>
-          <button class="btn btn-sm btn-primary" onclick="frEditFridge(null)" style="margin-left:auto">＋ 新增冰箱</button>
+        <div class="subtabs">
+          <div class="subtab active" id="fr-sub-month" onclick="frSwitchSub('month')">📅 每月紀錄</div>
+          <div class="subtab" id="fr-sub-layout" onclick="frSwitchSub('layout')">🧊 冰箱配置</div>
+          <div class="subtab" id="fr-sub-calib" onclick="frSwitchSub('calib')">🌡 季溫度校正</div>
+          <div class="subtab" id="fr-sub-files" onclick="frSwitchSub('files')">📋 溫流圖・設備資料卡</div>
+        </div>
+        <div id="fr-panel-month">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px">
+            <input type="month" id="fr-month" class="inp" style="width:160px" onchange="frLoadMonth()">
+            <button class="btn btn-sm" onclick="frAllColor('A-')" title="還沒填的變色情況都填 A-">變色空白的都填 A-</button>
+            <button class="btn btn-sm btn-primary" onclick="frExportMonth()" style="margin-left:auto">📥 匯出月報表</button>
+          </div>
+          <div id="fr-month-body"></div>
+        </div>
+        <div id="fr-panel-layout" style="display:none">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px">
+            <span style="font-size:13px;color:#888">顯示這個月的配置，拖曳疫苗可以換層或調整順序</span>
+            <button class="btn btn-sm btn-primary" onclick="frEditFridge(null)" style="margin-left:auto">＋ 新增冰箱</button>
+          </div>
+          <div id="fr-body"></div>
+        </div>
+        <div id="fr-panel-calib" style="display:none"></div>
+        <div id="fr-panel-files" style="display:none">
+          <label style="display:flex;gap:8px;align-items:center;margin-bottom:12px;font-size:14px;color:#666">院所名稱
+            <input type="text" id="fr-hosp" class="inp" style="width:180px" onchange="frSaveHosp(this.value)" title="月報表上的院所名稱"></label>
+          <div id="fr-files-body"></div>
         </div>
         <datalist id="fr-color-list"><option value="A-"><option value="A 1/5"><option value="A 2/5"><option value="A 3/5"><option value="A 4/5"><option value="A"><option value="B"><option value="C"><option value="D"></datalist>
-        <div id="fr-body"></div>
       </div>
       <div id="master-panel-reminders" style="display:none">
         <div id="rm-summary" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px;min-height:28px"></div>
@@ -6507,7 +6525,21 @@ const frSaveCfg = () => frSet('fridge_config', frCfg);
 const frEsc = t => String(t==null?'':t).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const frId = () => 'x'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 
+let frSub = 'month', frMonthJob = null;
+async function frSwitchSub(t){
+  if(frSub==='calib' && t!=='calib') frCalFlush();
+  frSub = t;
+  ['month','layout','calib','files'].forEach(k=>{
+    document.getElementById('fr-sub-'+k).classList.toggle('active', k===t);
+    document.getElementById('fr-panel-'+k).style.display = k===t ? '' : 'none';
+  });
+  if(t==='calib') return frOpenCalib();
+  // 配置、設備資料卡固定用這個月的資料；要看以前的月份到「每月紀錄」選
+  const m = document.getElementById('fr-month'), cur = todayStr().slice(0,7);
+  if(t!=='month' && m.value && m.value!==cur){ const old = m.value; await frFlushMonth(); if(m.value===old){ m.value = cur; await frLoadMonth(); } }
+}
 async function initFridgeTab(){
+  frSwitchSub('month');
   const m = document.getElementById('fr-month');
   if(!m.value) m.value = todayStr().slice(0,7);
   frCfg = await frGet('fridge_config', null) || { hospital:'台大雲林', fridges:[], live:{} };
@@ -6520,6 +6552,7 @@ async function initFridgeTab(){
   await frLoadMonth();
 }
 async function frLoadMonth(){
+  await frFlushMonth();   // 上一個月份還沒存的先存好
   const ym = document.getElementById('fr-month').value;
   frMonth = await frGet('fridge_month_'+ym, null);
   if(!frMonth){
@@ -6587,7 +6620,12 @@ function frPackSplit(f, n, side){
   const hasL = f.items.some(it=>it.layer===n && side[it.id]==='L');
   return hasL ? { L:1, R:0 } : { L:0, R:1 };
 }
-function frSaveMonthSoon(){ clearTimeout(frMonthTimer); frMonthTimer = setTimeout(()=>{ const ym = document.getElementById('fr-month').value; const { _prevColor, ...d } = frMonth; frSet('fridge_month_'+ym, d); }, 600); }
+function frSaveMonthSoon(){
+  const ym = document.getElementById('fr-month').value, md = frMonth;   // 先記住是哪個月，存檔前換月份也不會存錯
+  frMonthJob = ()=>{ const { _prevColor, ...d } = md; return frSet('fridge_month_'+ym, d); };
+  clearTimeout(frMonthTimer); frMonthTimer = setTimeout(frFlushMonth, 600);
+}
+async function frFlushMonth(){ clearTimeout(frMonthTimer); const job = frMonthJob; frMonthJob = null; if(job) await job(); }
 async function frSaveHosp(v){ frCfg.hospital = v.trim(); await frSaveCfg(); }
 
 // 依溫流圖判斷各層：最高溫＝最高溫讀值最高的層；最低溫＝最低溫讀值最低的層；次低溫＝最低溫第二低；其他＝次高溫
@@ -6613,7 +6651,7 @@ const FR_TAG = { '最高溫':'#A32D2D', '次高溫':'#C77700', '次低溫':'#0E7
 
 function frWarnings(f){
   const maps = frMaps[f.id] || [], w = [];
-  if(!maps.length){ w.push({ lv:'info', t:'還沒有溫流資料，按「🌡 溫流圖」輸入量測結果，系統才能判斷各層溫度。' }); return { w, rank:null, map:null }; }
+  if(!maps.length){ w.push({ lv:'info', t:'還沒有溫流資料，到「溫流圖・設備資料卡」輸入量測結果，系統才能判斷各層溫度。' }); return { w, rank:null, map:null }; }
   const map = maps[0], rank = frRank(map.layers);
   rank.st.forEach(s=>{ if(s.out) w.push({ lv:'bad', t:`第${s.i+1}層有量測點超出 2～8℃（最低 ${s.lo}℃、最高 ${s.hi}℃）` }); });
   const loL = rank.label.indexOf('最低溫'), hiL = rank.label.indexOf('最高溫'), lo2 = rank.label.indexOf('次低溫');
@@ -6629,11 +6667,11 @@ function frWarnings(f){
 
 function renderFridge(){
   const box = document.getElementById('fr-body');
-  if(!frCfg) return;
+  if(!frCfg || !frMonth) return;
   const ym = document.getElementById('fr-month').value;
   const pg = frPackGroups(), pkTotal = pg.reduce((a,x)=>a+x.count,0);
   const packHtml = `<div style="background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:14px">
-    <div style="font-size:15px;font-weight:600;color:#1B3A6B;margin-bottom:6px">❄️ ${ym.replace('-','/')} 冷凍片 <span style="font-size:12px;font-weight:400;color:#999">照下面各層填的效期自動整理，共 ${pkTotal} 片</span></div>
+    <div style="font-size:15px;font-weight:600;color:#1B3A6B;margin-bottom:6px">❄️ ${ym.replace('-','/')} 冷凍片 <span style="font-size:12px;font-weight:400;color:#999">照「冰箱配置」各層填的效期自動整理，共 ${pkTotal} 片</span></div>
     ${pg.length>9?`<div style="font-size:13px;color:#A32D2D;margin-bottom:6px">有 ${pg.length} 種效期，月報表冷凍片欄位只有 9 格，第 10 種以後不會印出。</div>`:''}
     ${pg.length ? `<table style="border-collapse:collapse;font-size:14px;width:100%;table-layout:fixed">
       <colgroup><col style="width:96px"><col style="width:64px"><col><col style="width:84px"></colgroup>
@@ -6647,14 +6685,14 @@ function renderFridge(){
         <td style="padding:8px;text-align:center;vertical-align:top">${x.count}</td>
         <td style="padding:8px;color:#555;line-height:1.7;vertical-align:top">${Object.entries(byF).map(([fn,ls])=>`<div><span style="color:#1B3A6B;font-weight:600">${frEsc(fn)}</span>　${ls.map(frEsc).join('、')}</div>`).join('')}</td>
         <td style="padding:6px 0;text-align:center;vertical-align:top"><select class="inp" style="width:64px;font-size:13px;padding:1px 4px;height:28px" onchange="frPackGroupBroken('${frEsc(x.exp)}',this.value)"><option${x.broken!=='是'?' selected':''}>否</option><option${x.broken==='是'?' selected':''}>是</option></select></td></tr>`; }).join('')}</tbody></table>`
-      : '<div style="font-size:13px;color:#bbb">還沒有冷凍片，在下面各層按「＋ 冷凍片」填效期</div>'}
+      : '<div style="font-size:13px;color:#bbb">還沒有冷凍片，到「冰箱配置」各層按「＋ 冷凍片」填效期</div>'}
     <div style="display:grid;grid-template-columns:96px 1fr 2fr;gap:8px;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid #e8e8e8">
       <span style="font-size:13px;color:#888">破裂紀錄</span>
       <input class="inp" style="font-size:14px;min-width:0" placeholder="破裂時間" value="${frEsc(frMonth.breakTime)}" onchange="frMonth.breakTime=this.value;frSaveMonthSoon()">
       <input class="inp" style="font-size:14px;min-width:0" placeholder="破裂原因：哪種疫苗、凍片破裂、破裂幾片" value="${frEsc(frMonth.breakReason)}" onchange="frMonth.breakReason=this.value;frSaveMonthSoon()">
     </div></div>`;
   const cards = frCfg.fridges.map(f=>{
-    const { w, rank, map } = frWarnings(f);
+    const { w, rank } = frWarnings(f);
     const layerRows = Array.from({length:f.layers}, (_,i)=>{
       const n = i+1, tag = rank ? rank.label[i] : '', st = rank ? rank.st[i] : null;
       const its = f.items.filter(it=>it.layer===n);
@@ -6664,21 +6702,18 @@ function renderFridge(){
           ${st&&st.lo!==null?`<div style="font-size:11px;color:#999;margin-top:2px">${st.lo}～${st.hi}℃</div>`:''}
           ${frPackChips(f.id, n)}</div>
         <div style="flex:1;display:flex;flex-wrap:wrap;gap:6px">${its.map(it=>{
-          const live = !!frCfg.live[it.code8], col = frMonth.color[it.id]||'', prev = frMonth._prevColor[it.id]||'';
+          const live = !!frCfg.live[it.code8];
           return `<div draggable="true" ondragstart="frDrag={fid:'${f.id}',id:'${it.id}'}" ondragover="event.preventDefault();event.stopPropagation();this.style.boxShadow='-3px 0 0 #1B3A6B'" ondragleave="this.style.boxShadow=''" ondrop="this.style.boxShadow='';frDropItem(event,'${f.id}','${it.id}')" title="拖曳可換層或調整順序" style="border:1px solid ${live?'#0E7C86':'#d5d9e2'};border-radius:8px;padding:6px 8px;background:#fff;min-width:150px;cursor:grab">
             <div style="display:flex;justify-content:space-between;gap:6px"><span style="font-weight:600;cursor:pointer" onclick="frEditItem('${f.id}','${it.id}')">${frEsc(it.label)}</span>${live?'<span style="font-size:11px;color:#0E7C86">活性減毒</span>':''}</div>
             <div style="font-size:12px;color:#666">監視卡 ${frEsc(frCard(it).exp)||'—'}${frCard(it).no?`（${frEsc(frCard(it).no)}）`:''}</div>
-            <input list="fr-color-list" class="inp" style="margin-top:4px;width:100%;box-sizing:border-box;font-size:13px;padding:3px 6px" placeholder="變色${prev?'（上月 '+frEsc(prev)+'）':''}" value="${frEsc(col)}" onchange="frMonth.color['${it.id}']=this.value.trim();frSaveMonthSoon()">
           </div>`; }).join('')}
           <button class="btn btn-sm" style="font-size:12px;align-self:center" onclick="frEditItem('${f.id}',null,${n})">＋</button></div>
       </div>`;
     }).join('');
     return `<div style="background:#fff;border:1px solid #e3e3e3;border-radius:12px;margin-bottom:14px;overflow:hidden">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:#F5F7FA">
-        <span style="font-size:16px;font-weight:600;color:#1B3A6B;flex:1">🧊 ${frEsc(f.name)} <span style="font-size:12px;font-weight:400;color:#888">報表標示：${frEsc(f.reportLabel||f.name)}・${f.layers} 層${map?`・溫流 ${frEsc(map.start)}～${frEsc(map.end)}`:''}</span></span>
+        <span style="font-size:16px;font-weight:600;color:#1B3A6B;flex:1">🧊 ${frEsc(f.name)} <span style="font-size:12px;font-weight:400;color:#888">報表標示：${frEsc(f.reportLabel||f.name)}・${f.layers} 層</span></span>
         <button class="btn btn-sm" onclick="frPrint('${f.id}')">🖨 列印標示</button>
-        <button class="btn btn-sm" onclick="frOpenMap('${f.id}')">🌡 溫流圖</button>
-        <button class="btn btn-sm" onclick="frOpenEquipCard('${f.id}')">📋 設備資料卡</button>
         <button class="btn btn-sm" onclick="frOpenLabels('${f.id}')">🏷 標籤列印</button>
         <button class="btn btn-sm" onclick="frEditFridge('${f.id}')">✏️ 設定</button>
       </div>
@@ -6686,7 +6721,23 @@ function renderFridge(){
       ${layerRows}
     </div>`;
   }).join('');
-  box.innerHTML = packHtml + (cards || '<div style="padding:24px;text-align:center;color:#bbb;background:#fff;border:1px solid #e8e8e8;border-radius:12px">還沒有冰箱，按右上「＋ 新增冰箱」</div>');
+  const noFr = '<div style="padding:24px;text-align:center;color:#bbb;background:#fff;border:1px solid #e8e8e8;border-radius:12px">還沒有冰箱，到「冰箱配置」按「＋ 新增冰箱」</div>';
+  const th = 'padding:8px;font-size:13px;font-weight:600;color:#1B3A6B;background:#F5F7FA;text-align:center;white-space:nowrap', td = 'padding:7px 8px;border-top:1px solid #f0f0f0;text-align:center;white-space:nowrap';
+  // 每月紀錄：變色情況一張表，由上往下填
+  const colorRows = frCfg.fridges.map(f=>f.items.slice().sort((a,b)=>a.layer-b.layer).map((it,k)=>{
+    const cd = frCard(it), top = k===0 ? ';border-top:1px solid #cfd6e2' : '';
+    return `<tr><td style="${td}${top};font-weight:600;color:#1B3A6B">${k===0?frEsc(f.name):''}</td><td style="${td}${top};color:#666">第${it.layer}層</td><td style="${td}${top};font-weight:600">${frEsc(it.label)}</td>
+      <td style="${td}${top};color:#555"><span style="cursor:pointer;border-bottom:1px dashed #bbb" title="點我修改監視卡效期、號碼" onclick="frEditItem('${f.id}','${it.id}')">${cd.exp?frEsc(cd.exp)+(cd.no?`（${frEsc(cd.no)}）`:''):'未填'}</span></td>
+      <td style="${td}${top};color:#888">${frEsc(frMonth._prevColor[it.id]||'')||'—'}</td>
+      <td style="${td}${top};position:sticky;right:0;background:#fff"><input list="fr-color-list" class="inp" aria-label="${frEsc(f.name)} ${frEsc(it.label)} 本月變色" style="width:92px;text-align:center;font-size:14px;padding:5px 6px" value="${frEsc(frMonth.color[it.id]||'')}" onchange="frMonth.color['${it.id}']=this.value.trim();frSaveMonthSoon()"></td></tr>`; }).join('')).join('');
+  document.getElementById('fr-month-body').innerHTML = (!frCfg.fridges.length ? noFr : `<div style="background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:14px">
+    <div style="font-size:15px;font-weight:600;color:#1B3A6B;margin-bottom:8px">🌡 ${ym.replace('-','/')} 監視卡變色情況</div>
+    ${colorRows?`<div style="overflow-x:auto"><table data-nosort style="border-collapse:collapse;width:100%;font-size:14px"><thead><tr>${['冰箱','層','疫苗','監視卡','上月','本月變色'].map((t,i)=>`<th style="${th}${i===5?';position:sticky;right:0':''}">${t}</th>`).join('')}</tr></thead><tbody>${colorRows}</tbody></table></div>`:'<div style="font-size:13px;color:#bbb">冰箱裡還沒有疫苗，到「冰箱配置」各層按「＋」加入</div>'}</div>`) + packHtml;
+  // 溫流圖・設備資料卡：一台一行
+  document.getElementById('fr-files-body').innerHTML = !frCfg.fridges.length ? noFr : `<div style="background:#fff;border:1px solid #e8e8e8;border-radius:12px;overflow-x:auto"><table data-nosort style="border-collapse:collapse;width:100%;font-size:14px"><thead><tr>${['冰箱','最近一次溫流量測','溫流圖','設備資料卡'].map(t=>`<th style="${th}">${t}</th>`).join('')}</tr></thead><tbody>${frCfg.fridges.map(f=>{ const mp = (frMaps[f.id]||[])[0];
+    return `<tr><td style="${td};font-weight:600;color:#1B3A6B">${frEsc(f.name)}</td><td style="${td}">${mp?`${frEsc(mp.start)}～${frEsc(mp.end)}`:'<span style="color:#C77700">還沒有量測</span>'}</td>
+      <td style="${td}"><button class="btn btn-sm" onclick="frOpenMap('${f.id}')">🌡 開啟</button></td><td style="${td}"><button class="btn btn-sm" onclick="frOpenEquipCard('${f.id}')">📋 開啟</button></td></tr>`; }).join('')}</tbody></table></div>`;
+  box.innerHTML = (cards || '<div style="padding:24px;text-align:center;color:#bbb;background:#fff;border:1px solid #e8e8e8;border-radius:12px">還沒有冰箱，按右上「＋ 新增冰箱」</div>');
 }
 async function frDrop(e, el){
   e.preventDefault(); el.style.background='';
@@ -7170,7 +7221,7 @@ function lbItemsHTML(){
         <label style="flex:1;min-width:300px">溫流量測 <input class="inp" style="width:60%" placeholder="${map?lbEsc(map.start+'～'+map.end):'115.09.24 17:00～115.09.29 08:00'}" value="${lbEsc(fr.note||'')}" onchange="LB.fridge['${f.id}'].note=this.value.trim();lbSave();lbRenderPreview()">
           <span style="font-size:12px;color:#999">${map?'留空＝用溫流圖的量測時間':''}</span></label>
       </div>
-    <div style="font-size:12px;color:#999;margin-bottom:6px">品項和層數照「冷運冷藏管理」，要搬位置請到配置圖拖曳。這裡改的文字、顏色會記住，所有冰箱共用；改了會列到「① 上次列印後有變動」。${(frMaps[f.id]||[])[0]?'溫層照最新一次溫流圖。':'這台冰箱還沒量溫流，溫層請自己選。'}</div>
+    <div style="font-size:12px;color:#999;margin-bottom:6px">品項和層數照「冰箱配置」，要搬位置請到配置圖拖曳。這裡改的文字、顏色會記住，所有冰箱共用；改了會列到「① 上次列印後有變動」。${(frMaps[f.id]||[])[0]?'溫層照最新一次溫流圖。':'這台冰箱還沒量溫流，溫層請自己選。'}</div>
     <div class="tbl-wrap" data-noexport><table data-nosort style="font-size:13px"><thead><tr>
       <th style="width:40px">印</th><th style="width:150px">品名（側板大字）</th><th>商品名（規格小字）</th><th style="width:100px">內標第一行</th><th style="width:150px">內標標題</th><th style="width:90px">廠商（藍字）</th><th style="width:150px">卡片顏色</th><th style="width:150px">內標上半部</th><th style="width:60px">附稀釋液</th>
     </tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -11164,10 +11215,14 @@ const FR_CAL_KIND = [['m','M6 面板'],['b','冰箱主體'],['t','第1層溫度�
 let frCal = null, frCalAll = {}, frCalYm = '', frCalTab = 1, frCalPend = [], frCalTimer = null, frCalChain = Promise.resolve(true);
 const frCalQ = d => `${d.slice(0,4)}-${String(Math.ceil(+d.slice(5,7)/3)*3).padStart(2,'0')}`;   // 日期 → 那一季的月份
 const frCalYmText = ym => `${+ym.slice(0,4)-1911}年${+ym.slice(5,7)}月`;
-// 照冰箱名稱最後的號碼排（1～7），沒有號碼的放後面
-function frCalFridges(cfg){
-  const no = f => { const m = String(f.name||'').match(/(\d+)\D*$/); return m ? +m[1] : 9999; };
-  return ((cfg||frCfg||{}).fridges||[]).map((f,i)=>({f,i})).sort((a,b)=>no(a.f)-no(b.f) || a.i-b.i).map(x=>x.f);
+// 固定 7 台，跟「冰箱配置」建了哪幾台無關
+const FR_CAL_FRIDGES = [1,2,3,4,5,6,7].map(n=>({ id:'c'+n, name:'藥庫冰箱'+n }));
+const frCalFridges = () => FR_CAL_FRIDGES;
+// 最早的版本用「冰箱配置」的冰箱代號存，讀進來時換成固定編號，填過的數字才會留著
+function frCalNorm(rec, cfg){
+  rec.fr = rec.fr || {};
+  ((cfg||{}).fridges||[]).forEach(f=>{ const c = FR_CAL_FRIDGES.find(x=>x.name===String(f.name||'').replace(/\s/g,'')); if(c && rec.fr[f.id] && !rec.fr[c.id]){ rec.fr[c.id] = rec.fr[f.id]; delete rec.fr[f.id]; } });
+  return rec;
 }
 function frCalV(rec, fid, k, i){ return ((((rec||{}).fr||{})[fid]||{})[k]||[])[i] || ''; }
 function frCalDone(rec, fid, i){ return FR_CAL_KIND.every(([k])=>frCalV(rec, fid, k, i)!==''); }
@@ -11185,11 +11240,11 @@ function frCalNew(ym){
 }
 async function frOpenCalib(ym){
   if(!frCfg) frCfg = await frGet('fridge_config', null) || { hospital:'台大雲林', fridges:[], live:{} };
-  if(!frCfg.fridges.length){ alert('還沒有冰箱，請先按「＋ 新增冰箱」'); return; }
+  if(!await frCalFlush()) return;
   const { data, error } = await sb.from('app_settings').select('key,value').like('key', 'fridge_calib_%');
   if(error){ alert('讀取失敗：'+error.message); return; }
   frCalAll = {};
-  (data||[]).forEach(r=>{ if(!r.key.startsWith('fridge_calib_')) return; try{ frCalAll[r.key.slice(13)] = JSON.parse(r.value); }catch(e){} });
+  (data||[]).forEach(r=>{ if(!r.key.startsWith('fridge_calib_')) return; try{ frCalAll[r.key.slice(13)] = frCalNorm(JSON.parse(r.value), frCfg); }catch(e){} });
   frCalPick(ym || frCalQ(todayStr()));
 }
 function frCalPick(ym){
@@ -11219,12 +11274,12 @@ function frCalFlush(){
       const { data, error } = await sb.from('app_settings').select('value').eq('key', 'fridge_calib_'+ym).maybeSingle();
       if(error) msg = '儲存失敗：'+error.message;
       else {
-        const rec = data && data.value ? JSON.parse(data.value) : frCalNew(ym);
+        const rec = data && data.value ? frCalNorm(JSON.parse(data.value), frCfg) : frCalNew(ym);
         sets.forEach(s=>s(rec));
         if(await frSet('fridge_calib_'+ym, rec)){
           frCalPend.forEach(s=>s(rec));   // 存檔途中又改的，先套回畫面用的資料
           frCalAll[ym] = rec; if(frCalYm===ym) frCal = rec;
-          st('✓ 已儲存'); return true;
+          st('✓ 已儲存'); renderCalibPanel(); return true;
         }
       }
     }catch(e){ msg = '儲存失敗：'+e.message; }
@@ -11233,11 +11288,6 @@ function frCalFlush(){
     return false;
   });
   return frCalChain;
-}
-async function frCalClose(){
-  if(!await frCalFlush()) return;
-  const ov = document.getElementById('fr-cal-ov'); if(ov) ov.remove();
-  renderCalibPanel(); remindRefreshSoon();
 }
 function frCalInput(el, fid, k, i){
   let v = el.value.normalize('NFKC').replace(/[℃°C\s]/gi,'');
@@ -11264,18 +11314,17 @@ function frCalHint(fid, k){
 }
 function frCalAtText(){
   const at = frCal.at||[], s = t => t ? `${+t.slice(5,7)}/${+t.slice(8,10)} ${t.slice(11)}` : '';
-  if(frCalTab===1) return at[0] ? `第1次開始填：${s(at[0])}` : '填完可以直接關掉，過一段時間再回來填第2次。';
+  if(frCalTab===1) return at[0] ? `第1次開始填：${s(at[0])}` : '填了會自動儲存，過一段時間再回來填第2次。';
   return `第1次：${s(at[0])||'還沒填'}${at[1]?`　第2次：${s(at[1])}`:''}`;
 }
 // 按 Enter 跳下一格
 function frCalKey(e){
   if(e.key!=='Enter') return; e.preventDefault();
-  const all = [...document.querySelectorAll('#fr-cal-ov .fr-cal-in')], nx = all[all.indexOf(e.target)+1];
+  const all = [...document.querySelectorAll('#fr-panel-calib .fr-cal-in')], nx = all[all.indexOf(e.target)+1];
   if(nx){ nx.focus(); nx.select(); } else e.target.blur();
 }
 function frCalRender(){
-  let ov = document.getElementById('fr-cal-ov');
-  if(!ov){ ov = document.createElement('div'); ov.id = 'fr-cal-ov'; ov.style.cssText = 'position:fixed;inset:0;background:rgba(20,30,50,0.45);z-index:10000;overflow:auto;padding:16px 8px'; document.body.appendChild(ov); }
+  const ov = document.getElementById('fr-panel-calib');
   const fs = frCalFridges(), cur = frCalQ(todayStr());
   const yms = [...new Set([cur, frCalYm, ...Object.keys(frCalAll)])].sort().reverse();
   const cnt = i => fs.filter(f=>frCalDone(frCal,f.id,i)).length;
@@ -11285,7 +11334,7 @@ function frCalRender(){
   let main;
   if(frCalTab<3){
     const i = frCalTab-1;
-    main = `<table data-nosort style="border-collapse:collapse;width:100%;max-width:620px;table-layout:fixed">
+    main = `<table data-nosort style="border-collapse:collapse;width:100%;table-layout:fixed">
       <thead><tr><th style="${th};width:25%">冰箱</th>${FR_CAL_KIND.map(([,t])=>`<th style="${th}">${t}</th>`).join('')}</tr></thead>
       <tbody>${fs.map((f,n)=>`<tr><td style="${td};font-weight:600;color:#1B3A6B;font-size:15px;white-space:normal">${frEsc(f.name)}</td>${FR_CAL_KIND.map(([k,t])=>`<td style="${td}">
         <input class="inp fr-cal-in" inputmode="decimal" enterkeyhint="next" autocomplete="off" aria-label="${frEsc(f.name)} ${t} 第${i+1}次" style="width:76px;text-align:center;font-size:18px;padding:8px 4px" value="${frEsc(frCalV(frCal,f.id,k,i))}" onfocus="this.select()" onkeydown="frCalKey(event)" onchange="frCalInput(this,'${f.id}','${k}',${i})">
@@ -11309,18 +11358,15 @@ function frCalRender(){
         <span>冰箱門警報開啟 ${si('door',48)} 分鐘</span><span>高溫警報值 ${si('hi',48)} ℃</span><span>警報延遲 ${si('delay',48)} 分鐘</span>
         <span>值班溫控警報正常 ${['是','否'].map(v=>`<label style="margin-left:6px"><input type="radio" name="fr-cal-duty" ${S.duty===v?'checked':''} onchange="frCalPut(['set','duty'],'${v}')"> ${v}</label>`).join('')}</span></div>`;
   }
-  ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:${frCalTab<3?660:1000}px;margin:0 auto;overflow:hidden">
-    <div style="background:#1B3A6B;color:#fff;padding:12px 16px;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center">
-      <span style="font-size:16px;font-weight:600">季溫度校正紀錄</span>
-      <span style="display:flex;gap:8px;align-items:center"><span id="fr-cal-st" style="font-size:13px;opacity:.85"></span>${frCalTab===3?'<button class="btn btn-sm" style="background:#fff" onclick="frCalExport()">📥 匯出 Word</button>':''}<button class="btn btn-sm" style="background:#fff" onclick="frCalClose()">儲存並關閉</button></span></div>
-    <div style="padding:14px 16px">
-      <div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:12px;font-size:14px;color:#666">
-        <label>季別 <select class="inp" style="width:auto;font-size:14px;padding:5px 8px" onchange="frCalSwitch(this.value)">${yms.map(y=>`<option value="${y}"${y===frCalYm?' selected':''}>${frCalYmText(y)}</option>`).join('')}</select></label>
-        <label>查核日期 <input type="date" id="fr-cal-date" class="inp" style="width:150px;font-size:14px;padding:5px 8px" value="${frEsc(frCal.date||'')}" onchange="frCalPut(['date'],this.value)"></label></div>
+  ov.innerHTML = `<div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:12px;font-size:14px;color:#666">
+      <label>季別 <select class="inp" style="width:auto;font-size:14px;padding:5px 8px" onchange="frCalSwitch(this.value)">${yms.map(y=>`<option value="${y}"${y===frCalYm?' selected':''}>${frCalYmText(y)}</option>`).join('')}</select></label>
+      <label>查核日期 <input type="date" id="fr-cal-date" class="inp" style="width:150px;font-size:14px;padding:5px 8px" value="${frEsc(frCal.date||'')}" onchange="frCalPut(['date'],this.value)"></label>
+      <span style="margin-left:auto;display:flex;gap:10px;align-items:center"><span id="fr-cal-st" style="font-size:13px;color:#3B6D11"></span><button class="btn btn-sm btn-primary" onclick="frCalExport()">📥 匯出 Word</button></span></div>
+    <div style="background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px">
       <div class="subtabs" style="margin-bottom:10px">${tab(1,`第1次 <span id="fr-cal-n1">${cnt(0)}/${fs.length}</span>`)}${tab(2,`第2次 <span id="fr-cal-n2">${cnt(1)}/${fs.length}</span>`)}${tab(3,'結果')}</div>
       ${frCalTab<3?`<div id="fr-cal-at" style="font-size:13px;color:#888;margin-bottom:8px;min-height:18px">${frCalAtText()}</div>`:''}
       ${main}
-    </div></div>`;
+    </div>`;
 }
 // 填進「季檢查溫度異常警報器」Word：原本的格子只填空格，冰箱名稱和日期標在格子右邊
 async function frCalExport(){
@@ -11367,9 +11413,8 @@ async function frCalBuildDocx(rec, fs){
 // 提醒：3、6、9、12 月的 20 號起，這一季還沒填完的冰箱
 async function fetchCalibPending(){
   const t = todayStr(); if(+t.slice(5,7)%3 || +t.slice(8,10)<20) return [];
-  const cfg = await frGet('fridge_config', null); if(!cfg) return [];
-  const rec = await frGet('fridge_calib_'+t.slice(0,7), null);
-  return frCalFridges(cfg).map(f=>({ name:f.name, r1:frCalDone(rec,f.id,0), r2:frCalDone(rec,f.id,1) })).filter(x=>!x.r1 || !x.r2);
+  const rec = frCalNorm(await frGet('fridge_calib_'+t.slice(0,7), null) || {}, await frGet('fridge_config', null));
+  return frCalFridges().map(f=>({ name:f.name, r1:frCalDone(rec,f.id,0), r2:frCalDone(rec,f.id,1) })).filter(x=>!x.r1 || !x.r2);
 }
 async function renderCalibPanel(){
   const panel = document.getElementById('calib-panel'); if(!panel) return;
@@ -11382,7 +11427,7 @@ async function renderCalibPanel(){
   if(!list.length){ body.innerHTML = '<div style="padding:12px;text-align:center;color:#bbb;font-size:14px">目前沒有要填的溫度校正</div>'; return; }
   const l1 = list.filter(x=>!x.r1).map(x=>frEsc(x.name)), l2 = list.filter(x=>x.r1).map(x=>frEsc(x.name));
   body.innerHTML = `<div style="font-size:14px;line-height:1.9;color:#555">${l1.length?`<div><b>第1次還沒填完</b>　${l1.join('、')}</div>`:''}${l2.length?`<div><b>剩第2次</b>　${l2.join('、')}</div>`:''}</div>
-    <button class="btn btn-sm" style="margin-top:8px" onclick="frOpenCalib()">去填寫 →</button>`;
+    <button class="btn btn-sm" style="margin-top:8px" onclick="switchMasterSub('fridge');frSwitchSub('calib')">去填寫 →</button>`;
 }
 
 /* ══════════════ 冷凍片快到期：本月（沒有就上個月）冰箱配置各層的冷凍片，效期在 2 個月內或已過期 ══════════════ */
@@ -11420,7 +11465,7 @@ async function renderPackExpPanel(){
       <td style="padding:6px 16px 6px 0;color:#666;white-space:nowrap">${frEscU(x.fname)}・第${x.n}層</td>
       <td style="padding:6px 16px 6px 0;white-space:nowrap;font-weight:600">${frEscU(x.exp)}</td>
       <td style="padding:6px 0;white-space:nowrap;color:${x.expired?'#A32D2D':'#8A5A12'}">${x.expired?'已過期，請丟掉':'2 個月內到期，請換掉'}</td></tr>`).join('')}</tbody></table>
-    <div style="font-size:12px;color:#999;margin-top:6px">換掉後到「冷運冷藏管理」那一層改成新冷凍片的效期，這裡就會消失。效期只寫到月份的，算到那個月底。</div>`;
+    <div style="font-size:12px;color:#999;margin-top:6px">換掉後到「冷運冷藏管理 → 冰箱配置」那一層改成新冷凍片的效期，這裡就會消失。效期只寫到月份的，算到那個月底。</div>`;
 }
 
 /* ══════════════ 院區批號檢查：院區打了「燈號沒開」或「上次盤點是 0」的批號 ══════════════
