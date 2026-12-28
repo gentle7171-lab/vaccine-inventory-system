@@ -3574,6 +3574,20 @@ input[type=number]{-moz-appearance:textfield}
         </label>
         <div class="vsec-desc">例如多廠牌共用庫存碼、多人瓶跨日不重算。管理總覽顯示「不比對」、不列入斗六撥補建議；全院庫存核對改用盤點量</div>
       </div>
+      <div class="fg" style="margin-top:6px">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="vacc-usage-row-one" style="width:16px;height:16px">
+          上傳耗用時，每一筆固定算 1 支（報表給藥量是 0.5 也算 1）
+        </label>
+        <div class="vsec-desc">例如 HBIG：報表的給藥量／DOSE 是 0.5 mL，但實際每人一整支、不會共用</div>
+      </div>
+      <div class="fg" style="margin-top:6px">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="vacc-lot-append-expiry" style="width:16px;height:16px">
+          匯入藥庫進出貨時，批號自動補上效期（例：3061747-CDC → 3061747_1160119-CDC）
+        </label>
+        <div class="vsec-desc">例如默德納：院內系統的批號不能輸入「_」。用那一列的效期換成民國年月日補進批號；批號已經有「_日期」的不動</div>
+      </div>
 
       <div class="fg" style="margin-top:6px">
         <label>共用批號庫存（別名，選填）</label>
@@ -9220,6 +9234,8 @@ async function openVaccineModal(code8){
       document.getElementById('vacc-hw-par-level').value = data.hw_par_level!=null ? data.hw_par_level : '';
       document.getElementById('vacc-whole-vial-deduct').checked = !!data.whole_vial_deduct;
       document.getElementById('vacc-skip-stock-compare').checked = !!data.skip_stock_compare;
+      document.getElementById('vacc-usage-row-one').checked = !!data.usage_per_row_one;
+      document.getElementById('vacc-lot-append-expiry').checked = !!data.lot_append_expiry;
       document.getElementById('vacc-lab-form-reminder').checked = !!data.lab_form_reminder;
       document.getElementById('vacc-staff-item').checked = !!data.staff_item;
       document.getElementById('vacc-alias-of').value = data.alias_of||'';
@@ -9247,6 +9263,8 @@ async function openVaccineModal(code8){
     document.getElementById('vacc-hw-par-level').value = '';
     document.getElementById('vacc-whole-vial-deduct').checked = false;
     document.getElementById('vacc-skip-stock-compare').checked = false;
+    document.getElementById('vacc-usage-row-one').checked = false;
+    document.getElementById('vacc-lot-append-expiry').checked = false;
     document.getElementById('vacc-lab-form-reminder').checked = false;
     document.getElementById('vacc-staff-item').checked = false;
     document.getElementById('vacc-alias-of').value = '';
@@ -9293,6 +9311,8 @@ function updateVaccSectionSummary(autoOpen){
   if(dpv && dpv!==1) stock.push(`每瓶 ${dpv} 劑`);
   if(g('vacc-whole-vial-deduct').checked) stock.push('整瓶扣帳');
   if(g('vacc-skip-stock-compare').checked) stock.push('略過庫存報表比對');
+  if(g('vacc-usage-row-one').checked) stock.push('每筆算 1 支');
+  if(g('vacc-lot-append-expiry').checked) stock.push('批號補效期');
   if(g('vacc-alias-of').value.trim()) stock.push(`別名→${g('vacc-alias-of').value.trim()}`);
   const remind = [];
   if(g('vacc-expiry-alert-days').value) remind.push(`效期 ${g('vacc-expiry-alert-days').value} 天`);
@@ -9330,6 +9350,8 @@ async function saveVaccine(){
     hw_par_level: (function(){ const v = document.getElementById('vacc-hw-par-level').value.trim(); return v ? parseFloat(v) : null; })(),
     whole_vial_deduct: document.getElementById('vacc-whole-vial-deduct').checked,
     skip_stock_compare: document.getElementById('vacc-skip-stock-compare').checked,
+    usage_per_row_one: document.getElementById('vacc-usage-row-one').checked,
+    lot_append_expiry: document.getElementById('vacc-lot-append-expiry').checked,
     lab_form_reminder: document.getElementById('vacc-lab-form-reminder').checked,
     staff_item: document.getElementById('vacc-staff-item').checked,
     alias_of: document.getElementById('vacc-alias-of').value.trim() || null,
@@ -10645,12 +10667,28 @@ async function handleUsageFile(input){
   let dateNotice = '';
   const fallbackDate = document.getElementById('usage-date').value || null;
 
+  // 主檔勾「每一筆固定算 1 支」的品項（例如 HBIG 報表給藥量 0.5）：不看給藥量，一筆算 1
+  const rowOne = new Set(); const rowOneHit = {};
+  try{
+    const { data: ro, error: roErr } = await sb.from('vaccine_master').select('drug_code8,alias_of').eq('usage_per_row_one', true);
+    if(!roErr && ro && ro.length){
+      const base = new Set(ro.map(v=>v.drug_code8));
+      const { data: al } = await sb.from('vaccine_master').select('drug_code8,alias_of').in('alias_of', [...base]);
+      [...base, ...(al||[]).map(v=>v.drug_code8)].forEach(c=>rowOne.add(c));
+    }
+  }catch(e){}
+  const qtyOf = (r, code8) => {
+    if(perRowMode) return 1;
+    const q = parseFloat(r[idxQty]) || 0;
+    if(rowOne.has(code8)){ if(q!==1) rowOneHit[code8] = (rowOneHit[code8]||0) + 1; return 1; }
+    return q;
+  };
   dataRows.forEach(r=>{
     const code8 = getCode8(r);
     const lot = String(r[idxLot]||'').trim();
     if(!code8 || !lot) return;
     const niis = idxNiis>=0 ? String(r[idxNiis]||'').trim() : '';
-    const qty = perRowMode ? 1 : (parseFloat(r[idxQty]) || 0);
+    const qty = qtyOf(r, code8);
 
     let date = idxRxDate>=0 ? parseFlexDate(r[idxRxDate]) : null;
     if(!date){
@@ -10698,7 +10736,7 @@ async function handleUsageFile(input){
         const lot = String(r[idxLot]||'').trim();
         if(!code8 || !lot) return;
         const niis = idxNiis>=0 ? String(r[idxNiis]||'').trim() : '';
-        const qty = perRowMode ? 1 : (parseFloat(r[idxQty]) || 0);
+        const qty = qtyOf(r, code8);
         const key = fallbackDate+'|'+code8+'|'+lot;
         if(!map[key]) map[key] = {date:fallbackDate, drug_code8:code8, lot_no:lot, niis_code:niis, usage_qty:0};
         map[key].usage_qty += qty;
@@ -10743,6 +10781,7 @@ async function handleUsageFile(input){
   const ubox = document.getElementById('usage-unmatch-box');
   let ubox_msgs = [];
   if(dateNotice) ubox_msgs.push(dateNotice);
+  if(Object.keys(rowOneHit).length) ubox_msgs.push(`ℹ️ 依主檔設定「每一筆固定算 1 支」，以下品項報表給藥量不是 1 的已改算 1 支：${Object.entries(rowOneHit).map(([c,n])=>`${c} ${n} 筆`).join('、')}`);
   if(perRowMode) ubox_msgs.push(`ℹ️ 這份檔案沒有「給藥量」欄位，判定為施打清單：每一列算 1 劑（共 ${dataRows.length} 列）。`);
   if(niisListMode && lotMapNotes.length) ubox_msgs.push(`ℹ️ 這份清單沒有藥品8碼，已依批號對應：<br>${lotMapNotes.join('<br>')}`);
   if(aliasNoted.size) ubox_msgs.push(`ℹ️ 以下藥品8碼已設定為別名（${[...aliasNoted].map(c=>`${c}→${aliasMap[c]}`).join('、')}）：消耗紀錄仍會分開存這個8碼，但NIIS結存輔助／月報表計算批號庫存時會自動合併成同一批`);
@@ -11302,9 +11341,9 @@ async function _fetchCampusRecon(force){
     const v = info[c8] || {}; if((Number(v.doses_per_vial)||1) !== 1) continue; // 多劑瓶開瓶後不好換算，不比
     const full = Object.keys(tot).filter(k=>k.startsWith(pc+'|')).map(k=>k.split('|')[2])
       .filter(d=>Math.abs((lotSum[pc+'|'+d]||0) - tot[pc+'|'+d]) < 0.001).sort();
-    // 最近一次「耗用已上傳」的盤點，跟它前一次盤點比；中間的耗用要在有批號×院區資料之後
-    const T1 = [...full].reverse().find(d=>uploadedBy[timing(c8)].has(d));
-    if(!T1) continue;
+    // 最近 7 天內，每一次「耗用已上傳」的盤點都跟它前一次盤點比（每一段各算一筆，按確認才消失，不會被隔天蓋掉）
+    const recent = shiftDate(todayStr(), -7);
+    for(const T1 of full.filter(d=>d>=recent && uploadedBy[timing(c8)].has(d))){
     const T0 = [...full].reverse().find(d=>d<T1);
     if(!T0 || shiftDate(T0,1) < firstDay) continue;
     const q0 = lotQ[pc+'|'+T0] || {}, q1 = lotQ[pc+'|'+T1] || {};
@@ -11322,6 +11361,7 @@ async function _fetchCampusRecon(force){
     }).filter(r=>r.raw!==0);
     if(!rows.length) continue;
     if(!rows.some(r=>r.raw<0)) continue; // 只有變多：多半是撥補進來，不算錯
+
     const neg = rows.filter(r=>r.diff<0), pos = rows.filter(r=>r.diff>0);
     if(!neg.length){ list.push({ campus, code8:c8, name:(info[c8]&&info[c8].tally_name)||c8, T0, T1, rows, kind:'xfer' }); continue; } // 全部是藥庫撥補換批
     // 沒有窗口（未分院區）的耗用：拿來解釋少掉的數量
@@ -11330,14 +11370,19 @@ async function _fetchCampusRecon(force){
     let kind = (pos.length && Math.abs(net)<0.001) ? 'swap' : 'short';
     if(kind==='short' && neg.every(r=>r.nowin>0 && -r.diff <= r.nowin + 0.001)) kind = 'nowin';  // 少的全部可能是住院用的：只註明、不算錯
     list.push({ campus, code8:c8, name:(info[c8]&&info[c8].tally_name)||c8, T0, T1, rows, kind });
+    }
   }
   // 按過「沒問題」的不再列出；同一段期間數字有變（例如重新盤點）會再出現
   const okSet = new Set(await frGet('recon_ok', []) || []);
   const all = list.slice();
   list.forEach(x=>{ x.key = [x.campus, x.code8, x.T0, x.T1, x.rows.map(r=>`${r.lot}:${r.a0}/${r.u}/${r.a1}`).join(',')].join('|'); });
   for(let i=list.length-1; i>=0; i--) if(okSet.has(list[i].key)) list.splice(i,1);
+  // 少的數量剛好等於沒有窗口（住院）的耗用：直接當作沒問題，不跳提醒、不算紅色數字，只在下面留一行紀錄
+  const autoNowin = [];
+  for(let i=list.length-1; i>=0; i--) if(list[i].kind==='nowin') autoNowin.unshift(...list.splice(i,1));
   list.sort((a,b)=>b.T1.localeCompare(a.T1) || a.name.localeCompare(b.name) || (a.campus==='dl'?0:1)-(b.campus==='dl'?0:1));  // 同品項：斗六在前
-  campusReconCache = { list, all, badge: list.length };  // 灰色的也要跳，按「確認沒問題」才消失 campusReconAt = Date.now();
+  autoNowin.sort((a,b)=>b.T1.localeCompare(a.T1));
+  campusReconCache = { list, all, autoNowin, badge: list.length }; campusReconAt = Date.now();
   return campusReconCache;
 }
 async function renderCampusReconPanel(){
@@ -11350,8 +11395,9 @@ async function renderCampusReconPanel(){
   const list = res.list;
   document.getElementById('crecon-count-badge').textContent = res.badge ? `（${res.badge}筆）` : '';
   masterBadgeRecon = res.badge; refreshMasterTabBadge(masterBadgeHis);
-  if(!list.length){ body.innerHTML = '<div style="padding:12px;text-align:center;color:#bbb;font-size:14px">斗六、虎尾各自對帳都對得上</div>'; return; }
   const md = d => `${+d.slice(5,7)}/${+d.slice(8,10)}`;
+  const autoTxt = (res.autoNowin||[]).length ? `<div style="font-size:12px;color:#999;margin-top:8px;line-height:1.8">已自動當作住院用的（少的數量剛好等於沒有窗口的耗用，不用確認）：<br>${res.autoNowin.map(x=>`${md(x.T0)}→${md(x.T1)} ${x.campus==='dl'?'斗六':'虎尾'} ${frEscU(x.name)} 少 ${x.rows.filter(r=>r.diff<0).reduce((a,r)=>a-r.diff,0)}`).join('、')}</div>` : '';
+  if(!list.length){ body.innerHTML = '<div style="padding:12px;text-align:center;color:#bbb;font-size:14px">斗六、虎尾各自對帳都對得上</div>' + autoTxt; return; }
   const tag = RM_TAG;
   body.innerHTML = `<div class="tbl-wrap"><table data-nosort style="font-size:15px">
     <thead><tr><th class="c">院區</th><th style="width:28%">品項</th><th>批號對帳</th><th style="width:190px">判斷</th></tr></thead>
@@ -11362,7 +11408,7 @@ async function renderCampusReconPanel(){
       <td style="vertical-align:top;font-size:14px;line-height:1.7"><span style="background:${t[1]};color:${t[2]};padding:1px 8px;border-radius:6px;font-size:12px;font-weight:600">${t[0]}</span>
         <div>${x.kind==='swap' ? `請${x.campus==='dl'?'斗六':'虎尾'}覆盤批號，<br>或查耗用批號有沒有記錯` : x.kind==='nowin' ? '<span style="color:#999">少的數量等於沒有窗口的耗用，<br>多半不是錯，<br>確認後按下面按鈕</span>' : x.kind==='xfer' ? '<span style="color:#999">跟藥庫盤點的增減對得上，<br>多半不是錯，<br>確認後按下面按鈕</span>' : `請${x.campus==='dl'?'斗六':'虎尾'}覆盤，<br>或查有沒有漏記耗用`}</div>
         <button class="btn btn-sm" style="font-size:13px;margin-top:6px" onclick="reconOk('${encodeURIComponent(x.key)}')">確認沒問題</button></td></tr>`; }).join('')}</tbody></table></div>
-    <div style="font-size:12px;color:#999;margin-top:4px;line-height:1.7">確認過沒問題：按「確認沒問題」就不再列出（之後數字有變會再出現）。<br>只比每瓶 1 劑的品項。數量只有變多（多半是撥補進來）不列出。<br>撥補沒有紀錄，用藥庫同一天的批號盤點推算；藥庫那兩天都有盤點才算得出來。<br>耗用要上傳後才比；有批號×院區資料之前的日子不比。</div>`;
+    <div style="font-size:12px;color:#999;margin-top:4px;line-height:1.7">確認過沒問題：按「確認沒問題」就不再列出（之後數字有變會再出現）。<br>只比每瓶 1 劑的品項。數量只有變多（多半是撥補進來）不列出。<br>撥補沒有紀錄，用藥庫同一天的批號盤點推算；藥庫那兩天都有盤點才算得出來。<br>耗用要上傳後才比；有批號×院區資料之前的日子不比。<br>最近 7 天每兩次盤點之間各算一段，沒確認的會一直留著。</div>${autoTxt}`;
 }
 
 /* ── 耗用報表批號更正：把某天某品項「錯的批號」耗用量搬到「對的批號」，直接改usage_uploads原始資料，
@@ -11762,6 +11808,18 @@ async function handleWhReceiveFile(input){
   const codes = [...new Set(flat.map(r=>r.drug_code8))];
   const { data: vmaster } = codes.length ? await sb.from('vaccine_master').select('drug_code8,tally_name,doses_per_vial,whole_vial_deduct').in('drug_code8', codes) : {data:[]};
   const vmap = {}; (vmaster||[]).forEach(v=>vmap[v.drug_code8]=v);
+  // 主檔勾「批號自動補上效期」的品項（例如默德納，院內系統批號不能打「_」）：3061747-CDC ＋ 效期 2027/01/19 → 3061747_1160119-CDC
+  try{
+    const { data: la, error: laErr } = codes.length ? await sb.from('vaccine_master').select('drug_code8').eq('lot_append_expiry', true).in('drug_code8', codes) : { data:[] };
+    const laSet = new Set(!laErr ? (la||[]).map(v=>v.drug_code8) : []);
+    flat.forEach(r=>{
+      if(!laSet.has(r.drug_code8) || /_\d{6,8}/.test(r.lot_no) || !r.expiry_date) return;
+      const m = String(r.expiry_date).match(/^(\d{4})-(\d{2})-(\d{2})/); if(!m) return;
+      const roc = String(+m[1]-1911) + m[2] + m[3];
+      const fixed = /-CDC$/i.test(r.lot_no) ? r.lot_no.replace(/-CDC$/i, `_${roc}-CDC`) : `${r.lot_no}_${roc}`;
+      r.lotFrom = r.lot_no; r.lot_no = fixed;
+    });
+  }catch(e){}
 
   const matched = flat.filter(r=>vmap[r.drug_code8]);
   const ignoredCount = flat.length - matched.length;
@@ -11793,6 +11851,8 @@ async function handleWhReceiveFile(input){
   let msgs = [];
   if(aliasAppliedFrom.size) msgs.push(`✓ 以下藥品8碼已設定為別名，已自動併入共用批號庫存：${[...aliasAppliedFrom].join('、')}`);
   if(ignoredCount) msgs.push(`已自動忽略 ${ignoredCount} 筆非疫苗品項`);
+  const lotFixN = whrecvGrouped.filter(r=>r.lotFrom).length;
+  if(lotFixN) msgs.push(`✓ 依主檔設定「批號自動補上效期」，${lotFixN} 筆批號已補成完整批號（黃底那幾列）`);
   if(dupCount) msgs.push(`偵測到 ${dupCount} 筆跟資料庫裡已有的匯入紀錄完全相同（同批號＋日期＋數量＋方向），視為重複上傳，寫入時會自動略過`);
   const noDate = whrecvGrouped.filter(r=>!r.tx_date).length;
   if(noDate) msgs.push(`⚠️ 有 ${noDate} 筆無法辨識「領用日期」，這幾筆將無法寫入，請確認檔案格式`);
@@ -11802,7 +11862,7 @@ async function handleWhReceiveFile(input){
     <td style="font-size:14px">${r.tx_date||'—'}</td>
     <td style="font-size:14px">${r.drug_code8}</td>
     <td style="font-size:14px">${r.tally_name}</td>
-    <td style="font-size:14px;font-family:monospace">${r.lot_no}</td>
+    <td style="font-size:14px;font-family:monospace${r.lotFrom?';background:#FFF8E1':''}">${r.lot_no}${r.lotFrom?`<div style="font-size:11px;color:#8A5A12">原本 ${r.lotFrom}，已依效期補上</div>`:''}</td>
     <td style="font-size:13px;color:#888">${r.expiry_date||'—'}</td>
     <td class="c">${r.absQty}</td>
     <td class="c" style="color:${r.direction==='in'?'#1D9E75':'#A32D2D'}">${r.isDup?'重複':(r.direction==='in'?'進貨':'退衛生所')}</td>
@@ -12242,17 +12302,17 @@ async function toggleWhReceiveDetail(date){
   // 目前資料庫沒有設定外鍵關聯，PostgREST抓不到關聯就會直接查詢失敗；改成分開查再自己對應
   const detailCodes = [...new Set(data.map(r=>r.drug_code8))];
   const [{data:vnames}, {data:detailUsers}] = await Promise.all([
-    detailCodes.length ? sb.from('vaccine_master').select('drug_code8,tally_name').in('drug_code8', detailCodes) : Promise.resolve({data:[]}),
+    detailCodes.length ? sb.from('vaccine_master').select('drug_code8,tally_name,stock_code4').in('drug_code8', detailCodes) : Promise.resolve({data:[]}),
     sb.from('users').select('emp_id,name')
   ]);
-  const vnameMap = {}; (vnames||[]).forEach(v=>{ vnameMap[v.drug_code8] = v.tally_name; });
+  const vnameMap = {}, vcode4Map = {}; (vnames||[]).forEach(v=>{ vnameMap[v.drug_code8] = v.tally_name; vcode4Map[v.drug_code8] = v.stock_code4 || ''; });
   const userNameMap = {}; (detailUsers||[]).forEach(u=>{ userNameMap[u.emp_id] = u.name; });
 
   box.innerHTML = `<table style="width:100%;font-size:13px">
-    <thead><tr><th style="text-align:left">疫苗</th><th style="text-align:left">8碼</th><th style="text-align:left">批號</th><th>方向</th><th>數量</th><th>上傳人員</th><th></th></tr></thead>
+    <thead><tr><th style="text-align:left">疫苗</th><th style="text-align:left">8碼／庫存碼</th><th style="text-align:left">批號</th><th>方向</th><th>數量</th><th>上傳人員</th><th></th></tr></thead>
     <tbody>${data.map(r=>`<tr>
       <td>${vnameMap[r.drug_code8] || r.drug_code8}</td>
-      <td style="font-family:monospace;font-size:12px;color:#888">${r.drug_code8}</td>
+      <td style="font-family:monospace;font-size:12px;color:#888;line-height:1.4"><div data-xl="藥品8碼">${r.drug_code8}</div>${vcode4Map[r.drug_code8]?`<div data-xl="庫存碼" style="color:#aaa">${vcode4Map[r.drug_code8]}</div>`:''}</td>
       <td style="font-family:monospace">${r.lot_no}</td>
       <td style="text-align:center;color:${r.direction==='in'?'#1D9E75':'#A32D2D'}">${r.direction==='in'?'進貨':'退衛生所'}</td>
       <td style="text-align:center">${r.qty}</td>
