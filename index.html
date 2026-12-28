@@ -3166,7 +3166,7 @@ input[type=number]{-moz-appearance:textfield}
         <div class="subtab" id="mst-sub-init-stock" onclick="switchMasterSub('init-stock')" style="display:none">🎯 起始庫存匯入</div>
         <div class="subtab" id="mst-sub-usage" onclick="switchMasterSub('usage')">📈 品項耗用查詢</div>
         <div class="subtab" id="mst-sub-flu" onclick="switchMasterSub('flu')">💉 季節疫苗</div>
-        <div class="subtab" id="mst-sub-fridge" onclick="switchMasterSub('fridge')">🧊 冰箱配置</div>
+        <div class="subtab" id="mst-sub-fridge" onclick="switchMasterSub('fridge')">🧊 冷運冷藏管理</div>
         <div class="subtab" id="mst-sub-reminders" onclick="switchMasterSub('reminders')">🔔 提醒中心 <span id="mst-sub-remind-badge" style="display:none;background:#A32D2D;color:#fff;font-size:11px;font-weight:600;border-radius:10px;padding:1px 6px;margin-left:2px"></span></div>
         <div class="subtab" style="margin-left:auto;border:1px dashed #1B3A6B55" onclick="openExportAll()">📦 全部資料匯出</div>
       </div>
@@ -7170,7 +7170,7 @@ function lbItemsHTML(){
         <label style="flex:1;min-width:300px">溫流量測 <input class="inp" style="width:60%" placeholder="${map?lbEsc(map.start+'～'+map.end):'115.09.24 17:00～115.09.29 08:00'}" value="${lbEsc(fr.note||'')}" onchange="LB.fridge['${f.id}'].note=this.value.trim();lbSave();lbRenderPreview()">
           <span style="font-size:12px;color:#999">${map?'留空＝用溫流圖的量測時間':''}</span></label>
       </div>
-    <div style="font-size:12px;color:#999;margin-bottom:6px">品項和層數照「冰箱配置」，要搬位置請到配置圖拖曳。這裡改的文字、顏色會記住，所有冰箱共用；改了會列到「① 上次列印後有變動」。${(frMaps[f.id]||[])[0]?'溫層照最新一次溫流圖。':'這台冰箱還沒量溫流，溫層請自己選。'}</div>
+    <div style="font-size:12px;color:#999;margin-bottom:6px">品項和層數照「冷運冷藏管理」，要搬位置請到配置圖拖曳。這裡改的文字、顏色會記住，所有冰箱共用；改了會列到「① 上次列印後有變動」。${(frMaps[f.id]||[])[0]?'溫層照最新一次溫流圖。':'這台冰箱還沒量溫流，溫層請自己選。'}</div>
     <div class="tbl-wrap" data-noexport><table data-nosort style="font-size:13px"><thead><tr>
       <th style="width:40px">印</th><th style="width:150px">品名（側板大字）</th><th>商品名（規格小字）</th><th style="width:100px">內標第一行</th><th style="width:150px">內標標題</th><th style="width:90px">廠商（藍字）</th><th style="width:150px">卡片顏色</th><th style="width:150px">內標上半部</th><th style="width:60px">附稀釋液</th>
     </tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -11420,7 +11420,7 @@ async function renderPackExpPanel(){
       <td style="padding:6px 16px 6px 0;color:#666;white-space:nowrap">${frEscU(x.fname)}・第${x.n}層</td>
       <td style="padding:6px 16px 6px 0;white-space:nowrap;font-weight:600">${frEscU(x.exp)}</td>
       <td style="padding:6px 0;white-space:nowrap;color:${x.expired?'#A32D2D':'#8A5A12'}">${x.expired?'已過期，請丟掉':'2 個月內到期，請換掉'}</td></tr>`).join('')}</tbody></table>
-    <div style="font-size:12px;color:#999;margin-top:6px">換掉後到「冰箱配置」那一層改成新冷凍片的效期，這裡就會消失。效期只寫到月份的，算到那個月底。</div>`;
+    <div style="font-size:12px;color:#999;margin-top:6px">換掉後到「冷運冷藏管理」那一層改成新冷凍片的效期，這裡就會消失。效期只寫到月份的，算到那個月底。</div>`;
 }
 
 /* ══════════════ 院區批號檢查：院區打了「燈號沒開」或「上次盤點是 0」的批號 ══════════════
