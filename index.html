@@ -5189,8 +5189,8 @@ async function saveInv(){
       for(const r of lotRowsToSave){
         const a = ((invLotCtx[r.drug_code8]||{}).shown||[]).find(x=>x.lot===r.lot_no);
         if(!a || !a.lotId) continue;
-        if(r.qty===0 && a.lit) await sb.from('lot_details').update({ [flag]: false }).eq('lot_id', a.lotId);
-        else if(r.qty>0 && !a.lit) await sb.from('lot_details').update({ [flag]: true }).eq('lot_id', a.lotId);
+        if(r.qty===0 && a.lit) await lotUpdateById(a.lotId, { [flag]: false });
+        else if(r.qty>0 && !a.lit) await lotUpdateById(a.lotId, { [flag]: true });
       }
     }
   }
@@ -5660,8 +5660,8 @@ async function confirmRecEdit(){
         const g = (ld||[]).filter(x=>x.lot_no===e.dataset.lot); if(!g.length) continue;
         const p = g.find(x=>x.campus==='wh') || g.find(x=>x.campus==='dl') || g[0];
         const q = parseInt(e.value)||0;
-        if(q===0 && p[flag]){ await sb.from('lot_details').update({ [flag]: false }).eq('lot_id', p.lot_id); msgs.push(`${e.dataset.lot} 已改成 0，已關閉${campN}燈號`); }
-        else if(q>0 && !p[flag]){ await sb.from('lot_details').update({ [flag]: true }).eq('lot_id', p.lot_id); msgs.push(`${e.dataset.lot} 已打開${campN}燈號`); }
+        if(q===0 && p[flag]){ await lotUpdateById(p.lot_id, { [flag]: false }); msgs.push(`${e.dataset.lot} 已改成 0，已關閉${campN}燈號`); }
+        else if(q>0 && !p[flag]){ await lotUpdateById(p.lot_id, { [flag]: true }); msgs.push(`${e.dataset.lot} 已打開${campN}燈號`); }
       }
       if(msgs.length) appToast(msgs.join('；'));
     }
@@ -9533,7 +9533,7 @@ async function doVaccBatch(){
     if(!r._lotNo || !r._lotCampus) continue;
     const { data: existing } = await sb.from('lot_details').select('lot_id').eq('drug_code8', r.drug_code8).eq('campus', r._lotCampus).eq('lot_no', r._lotNo).maybeSingle();
     if(existing) continue;
-    const { error: lotErr } = await sb.from('lot_details').insert({ drug_code8:r.drug_code8, campus:r._lotCampus, lot_no:r._lotNo, status:'active', initial_qty:r._lotQty, current_qty:r._lotQty });
+    const { error: lotErr } = await lotInsertMerged({ drug_code8:r.drug_code8, campus:r._lotCampus, lot_no:r._lotNo, status:'active', initial_qty:r._lotQty, current_qty:r._lotQty });
     if(!lotErr){
       lotCreated++;
       // 藥庫的批號要同步留一筆入庫紀錄，月報表的帳務核對才會對得起來（斗六/虎尾不經流水帳，維持原邏輯）
@@ -9662,9 +9662,47 @@ async function toggleLotStatus(lotId, newStatus, code8){
   renderVaccines();
 }
 
+/* ── 同一批號在 lot_details 會有好幾筆（各院區一筆，藥庫那筆存庫存量）。
+   燈號、狀態、效期、備註、院內系統設定這些「整個批號共用」的欄位，一律以主要那筆（藥庫 → 斗六 → 其他）為準，
+   改完就把其他筆同步成一樣，避免副本留著舊的狀態 ── */
+const LOT_SHARED = ['used_dl','used_hw','used_wh','status','expiry_date','lot_note','his_setup'];
+const lotPrimary = g => g.find(x=>x.campus==='wh') || g.find(x=>x.campus==='dl') || g[0];
+async function lotSync(code8, lotNo){
+  try{
+    const { data: g } = await sb.from('lot_details').select('*').eq('drug_code8', code8).eq('lot_no', lotNo);
+    if(!g || g.length < 2) return;
+    const p = lotPrimary(g), patch = {};
+    LOT_SHARED.forEach(k=>{ if(k in p) patch[k] = p[k]; });
+    if('expiry_date' in patch && !patch.expiry_date){ const e = g.find(x=>x.expiry_date); if(e) patch.expiry_date = e.expiry_date; }
+    await sb.from('lot_details').update(patch).eq('drug_code8', code8).eq('lot_no', lotNo);
+  }catch(e){}
+}
+// 新增一筆（通常是藥庫那筆）：先沿用這個批號原本的燈號／狀態等，新的燈號只會打開不會把原本亮的關掉，再同步全部
+async function lotInsertMerged(row){
+  const { data: g } = await sb.from('lot_details').select('*').eq('drug_code8', row.drug_code8).eq('lot_no', row.lot_no);
+  let payload = row;
+  if(g && g.length){
+    const p = lotPrimary(g), base = {};
+    LOT_SHARED.forEach(k=>{ if(k in p && p[k]!==null && p[k]!==undefined) base[k] = p[k]; });
+    payload = { ...base, ...row };
+    ['used_dl','used_hw','used_wh'].forEach(k=>{ payload[k] = !!(base[k] || row[k]); });
+    if(!row.expiry_date && base.expiry_date) payload.expiry_date = base.expiry_date;
+  }
+  const res = await sb.from('lot_details').insert(payload);
+  if(!res.error) await lotSync(row.drug_code8, row.lot_no);
+  return res;
+}
+// 改某一筆的欄位（用 lot_id），改完同步同批號其他筆
+async function lotUpdateById(lotId, patch){
+  const { data: row } = await sb.from('lot_details').select('drug_code8,lot_no').eq('lot_id', lotId).maybeSingle();
+  const res = await sb.from('lot_details').update(patch).eq('lot_id', lotId);
+  if(!res.error && row) await lotSync(row.drug_code8, row.lot_no);
+  return res;
+}
+
 // 斗六/虎尾亮燈：純標記「目前有沒有用這個批號」，不涉及任何數量異動
 async function toggleLotCampusFlag(lotId, field, current, code8){
-  const { error } = await sb.from('lot_details').update({[field]: !current}).eq('lot_id', lotId);
+  const { error } = await lotUpdateById(lotId, {[field]: !current});
   if(error){ alert('更新失敗：'+error.message); return; }
   await refreshLots(code8);
   renderVaccines();
@@ -11511,7 +11549,7 @@ async function commitWhLotFix(){
       current_qty: Number(correctLotRow.current_qty||0) + applyDelta
     }).eq('lot_id', correctLotRow.lot_id);
   } else {
-    await sb.from('lot_details').insert({ drug_code8:code8, campus:'wh', lot_no:correctLot, status:'active', initial_qty:applyDelta, current_qty:applyDelta });
+    await lotInsertMerged({ drug_code8:code8, campus:'wh', lot_no:correctLot, status:'active', initial_qty:applyDelta, current_qty:applyDelta });
   }
 
   // 把符合的warehouse_transactions資料列的批號改成對的批號
@@ -11791,8 +11829,9 @@ async function commitWhReceive(){
       const newInitial = Number(whLot.initial_qty||0) + qtyInStockUnit;
       const newCurrent = Number(whLot.current_qty||0) + qtyInStockUnit;
       await sb.from('lot_details').update({ initial_qty: newInitial, current_qty: newCurrent, expiry_date: r.expiry_date || whLot.expiry_date, ...(r.direction==='in' ? { used_wh:true } : {}) }).eq('lot_id', whLot.lot_id);
+      await lotSync(r.drug_code8, r.lot_no);
     } else if(r.qty>0){
-      await sb.from('lot_details').insert({ drug_code8:r.drug_code8, campus:'wh', lot_no:r.lot_no, status:'active', initial_qty:qtyInStockUnit, current_qty:qtyInStockUnit, expiry_date:r.expiry_date||null, used_wh:true });
+      await lotInsertMerged({ drug_code8:r.drug_code8, campus:'wh', lot_no:r.lot_no, status:'active', initial_qty:qtyInStockUnit, current_qty:qtyInStockUnit, expiry_date:r.expiry_date||null, used_wh:true });
     }
     // 若是負數(退回衛生所)但藥庫沒有這個批號，仍留紀錄提醒，但沒有批號可扣，不建立負庫存的批號
     await sb.from('warehouse_transactions').insert({
@@ -11978,6 +12017,7 @@ async function commitInitStock(){
       }));
     }
     if(error){ failCount++; continue; }
+    await lotSync(r.drug_code8, r.lot_no);  // 這次匯入的燈號／效期，同步到同批號其他筆
     const delta = r.qty - before;
     if(delta !== 0){
       await sb.from('warehouse_transactions').insert({
@@ -12027,10 +12067,34 @@ async function commitStockUpload(){
 
 /* ── 上傳紀錄總覽 ── */
 // 資料庫一次最多回傳1000筆，期間拉長時要分批抓完
+// 分頁讀取時，排序欄位有重複值（例如很多筆同一天）的話，每一頁的順序可能不一樣，會漏掉或重複幾筆。
+// 所以每張表都再加上能分出每一筆的欄位一起排序，讓分頁穩定。
+const PAGE_TIEBREAK = {
+  niis_declare_log: ['drug_code8','lot_no','declare_date'],
+  usage_uploads: ['upload_date','drug_code8','lot_no'],
+  usage_lot_campus: ['upload_date','drug_code8','lot_no','campus'],
+  usage_campus: ['upload_date','drug_code8','campus'],
+  usage_dose_breakdown: ['upload_date','drug_code8','lot_no','dose_no'],
+  tally_records: ['tally_date','campus','drug_code8'],
+  tally_lot_records: ['tally_date','campus','drug_code8','lot_no'],
+  stock_uploads: ['upload_date','station_code','drug_code8'],
+  lot_details: ['lot_id'],
+  warehouse_transactions: ['tx_date','drug_code8','lot_no','reason','direction','qty'],
+  change_logs: ['ts','record_id']
+};
 async function fetchAllRows(makeQuery){
   const all = []; const size = 1000;
+  const stable = () => {
+    const q = makeQuery();
+    try{
+      const tbl = q.url && String(q.url.pathname||'').split('/').pop();
+      const cur = (q.url && q.url.searchParams.get('order')) || '';
+      (PAGE_TIEBREAK[tbl]||[]).forEach(c=>{ if(!cur.split(',').some(x=>x.split('.')[0]===c)) q.order(c, { ascending:true }); });
+    }catch(e){}
+    return q;
+  };
   for(let from=0; from<100000; from+=size){
-    const { data, error } = await makeQuery().range(from, from+size-1);
+    const { data, error } = await stable().range(from, from+size-1);
     if(error) return { data: all, error };
     all.push(...(data||[]));
     if(!data || data.length < size) break;
@@ -13012,11 +13076,11 @@ async function renderNiisMirror(vmaster){
     fetchAllRows(()=>sb.from('niis_declare_log').select('drug_code8,lot_no,declare_date,opening_stock,closing_stock,hold_qty,declared_usage,declared_at').in('drug_code8', codes).order('declare_date',{ascending:true})),
     fetchAllRows(()=>sb.from('usage_uploads').select('drug_code8,lot_no,usage_qty,upload_date').in('drug_code8', codes).gte('upload_date', earliestNeeded).order('upload_date')),
     fetchAllRows(()=>sb.from('usage_uploads').select('upload_date').gte('upload_date', earliestNeeded).order('upload_date')),
-    sb.from('warehouse_transactions').select('drug_code8,lot_no,direction,qty,tx_date,reason').eq('campus','wh').in('reason',['receive_import','return_import']).in('drug_code8', codes).or('niis_adjusted.is.false,niis_adjusted.is.null')
+    fetchAllRows(()=>sb.from('warehouse_transactions').select('drug_code8,lot_no,direction,qty,tx_date,reason').eq('campus','wh').in('reason',['receive_import','return_import']).in('drug_code8', codes).or('niis_adjusted.is.false,niis_adjusted.is.null'))
   ]);
   // 第一次結存的起始庫存要扣掉「申報日期之後」才發生的進出貨，所以另外抓這些批號全部的藥庫進出貨（含整瓶扣帳）
-  const { data: allWhTx } = await sb.from('warehouse_transactions').select('drug_code8,lot_no,direction,qty,tx_date,reason')
-    .eq('campus','wh').in('reason',['receive_import','return_import','wholevial_pull']).in('drug_code8', codes);
+  const { data: allWhTx } = await fetchAllRows(()=>sb.from('warehouse_transactions').select('drug_code8,lot_no,direction,qty,tx_date,reason')
+    .eq('campus','wh').in('reason',['receive_import','return_import','wholevial_pull']).in('drug_code8', codes));
   if(declareErr){
     tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:20px;color:#A32D2D">尚未建立 niis_declare_log 資料表，請先執行 sql_niis_declare_log.sql（${declareErr.message}）</td></tr>`;
     return;
