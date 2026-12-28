@@ -3399,6 +3399,7 @@ input[type=number]{-moz-appearance:textfield}
           <input type="text" id="fr-hosp" class="inp" style="width:160px" placeholder="院所名稱" onchange="frSaveHosp(this.value)" title="月報表上的院所名稱">
           <button class="btn btn-sm" onclick="frAllColor('A-')" title="還沒填的變色情況都填 A-">變色空白的都填 A-</button>
           <button class="btn btn-sm" onclick="frExportMonth()">📥 匯出月報表</button>
+          <button class="btn btn-sm" onclick="frOpenCalib()">🌡 季溫度校正</button>
           <button class="btn btn-sm btn-primary" onclick="frEditFridge(null)" style="margin-left:auto">＋ 新增冰箱</button>
         </div>
         <datalist id="fr-color-list"><option value="A-"><option value="A 1/5"><option value="A 2/5"><option value="A 3/5"><option value="A 4/5"><option value="A"><option value="B"><option value="C"><option value="D"></datalist>
@@ -3428,6 +3429,12 @@ input[type=number]{-moz-appearance:textfield}
           <div style="font-size:15px;font-weight:600;color:#1B3A6B">❄️ 冷凍片快到期 <span id="packexp-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
           <div style="font-size:12px;color:#999;margin-top:4px">冰箱配置各層填的冷凍片，到期前 2 個月就列出來，請換掉。</div>
           <div id="packexp-panel-body" style="margin-top:10px"></div>
+        </div>
+
+        <div id="calib-panel" style="display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
+          <div style="font-size:15px;font-weight:600;color:#1B3A6B">🌡 季溫度校正 <span id="calib-count-badge" style="font-size:12px;font-weight:400;color:#A32D2D"></span></div>
+          <div style="font-size:12px;color:#999;margin-top:4px">3、6、9、12 月的 20 號起，這一季還沒填完兩次溫度的冰箱會列在這裡。</div>
+          <div id="calib-panel-body" style="margin-top:10px"></div>
         </div>
 
         <div id="dosegap-panel" style="display:none;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:16px">
@@ -5988,7 +5995,7 @@ async function renderHisSetupPanel(){
 
 // 主檔維護分頁上的紅色數字提醒：有新批號還沒去院內系統設定時，不用特地點進提醒中心才看得到
 let masterBadgeDose = 0;
-let masterBadgeHis = 0, masterBadgeLab = 0, masterBadgeManual = 0, masterBadgeStaff = 0, masterBadgeLotEmpty = 0, masterBadgeMrMis = 0, masterBadgeTally = 0, masterBadgeLotUse = 0, masterBadgeRecon = 0, masterBadgePackExp = 0;
+let masterBadgeHis = 0, masterBadgeLab = 0, masterBadgeManual = 0, masterBadgeStaff = 0, masterBadgeLotEmpty = 0, masterBadgeMrMis = 0, masterBadgeTally = 0, masterBadgeLotUse = 0, masterBadgeRecon = 0, masterBadgePackExp = 0, masterBadgeCalib = 0;
 async function refreshMasterTabBadge(count, labCount, manualCount, staffCount){
   const badgeEl = document.getElementById('tab-badge-master');
   if(!badgeEl) return;
@@ -6005,12 +6012,13 @@ async function refreshMasterTabBadge(count, labCount, manualCount, staffCount){
     // 快的先一起算、先顯示；比對月報表／盤點這幾個比較慢的，在背景一起算，算完再更新數字
     const v = async (fn, dflt) => { try{ return await fn(); }catch(e){ return dflt; } };
     const isAdmin = !!(me && me.role==='admin');
-    [masterBadgeLab, masterBadgeManual, masterBadgeStaff, masterBadgeLotEmpty, masterBadgePackExp, masterBadgeDose] = await Promise.all([
+    [masterBadgeLab, masterBadgeManual, masterBadgeStaff, masterBadgeLotEmpty, masterBadgePackExp, masterBadgeCalib, masterBadgeDose] = await Promise.all([
       v(async()=>(await fetchLabFormPending()).pending.length, 0),
       v(async()=>(await fetchManualEditPending()).length, 0),
       v(async()=>(await fetchStaffCampusPending()).pending.length, 0),
       v(async()=>(await fetchLotEmptyPending()).length, 0),
       v(async()=>isAdmin ? (await fetchPackExpiring()).length : 0, 0),
+      v(async()=>isAdmin ? (await fetchCalibPending()).length : 0, 0),
       v(async()=>(await fetchDoseGaps()).length, 0)
     ]);
     if(isAdmin){
@@ -6036,12 +6044,13 @@ async function refreshMasterTabBadge(count, labCount, manualCount, staffCount){
     count = Object.values(groups).filter(done=>!done).length;
   }
   masterBadgeHis = count;
-  const total = masterBadgeHis + masterBadgeLab + masterBadgeManual + masterBadgeStaff + masterBadgeLotEmpty + masterBadgeMrMis + masterBadgeTally + masterBadgeLotUse + masterBadgeRecon + masterBadgePackExp + masterBadgeDose;
+  const total = masterBadgeHis + masterBadgeLab + masterBadgeManual + masterBadgeStaff + masterBadgeLotEmpty + masterBadgeMrMis + masterBadgeTally + masterBadgeLotUse + masterBadgeRecon + masterBadgePackExp + masterBadgeCalib + masterBadgeDose;
   const parts = [];
   if(masterBadgeHis) parts.push(`🆕 待設定批號（院內系統）<b>${masterBadgeHis}</b> 筆：新批號還沒到院內系統設定，調劑端會選不到`);
   if(masterBadgeLab) parts.push(`🧾 待收檢驗單 <b>${masterBadgeLab}</b> 筆：有耗用但檢驗單還沒標記收齊`);
   if(masterBadgeStaff) parts.push(`🏥 員工院區待登記 <b>${masterBadgeStaff}</b> 筆：員工品項的斗六／虎尾還沒登記`);
   if(masterBadgePackExp) parts.push(`❄️ 冷凍片快到期 <b>${masterBadgePackExp}</b> 片：2 個月內到期，請換掉`);
+  if(masterBadgeCalib) parts.push(`🌡 季溫度校正 <b>${masterBadgeCalib}</b> 台：這一季還沒填完兩次溫度`);
   if(masterBadgeRecon) parts.push(`🏥 院區對帳 <b>${masterBadgeRecon}</b> 筆：院區實品跟耗用對不上`);
   if(masterBadgeTally) parts.push(`🔍 全院對帳 <b>${masterBadgeTally}</b> 筆：全院實品跟系統帳不一樣`);
   if(masterBadgeMrMis) parts.push(`📊 NIIS 對帳 <b>${masterBadgeMrMis}</b> 筆：系統帳跟 NIIS 帳不一樣`);
@@ -6085,7 +6094,7 @@ const RM_TAG = {
 const RM_PANELS = [
   ['A','crecon','院區對帳'],['A','tallychk','全院對帳'],['A','mrmis','NIIS 對帳'],
   ['B','hissetup','待設定批號'],['B','dosegap','劑別沒填齊'],['B','lotempty','批號用完待停用'],['B','staffcampus','員工院區待登記'],['B','manualedit','手動修改待確認'],['B','labform','待收檢驗單'],
-  ['C','packexp','冷凍片快到期'],['C','multilot','同品項多批號'],['C','restock','撥補建議']
+  ['C','packexp','冷凍片快到期'],['C','calib','季溫度校正'],['C','multilot','同品項多批號'],['C','restock','撥補建議']
 ];
 let rmOkOpen = false, rmLayoutTimer = null, rmObserved = false;
 function rmToggleOk(){ rmOkOpen = !rmOkOpen; rmLayout(); }
@@ -10496,6 +10505,7 @@ function switchMasterSub(tab){
     renderCampusReconPanel();
     renderDoseGapPanel();
     renderPackExpPanel();
+    renderCalibPanel();
     renderMultiLotPanel();
     renderRestockPanel();
     rmLayout();
@@ -11142,6 +11152,237 @@ async function commitUsageUpload(){
   usageDoseGrouped = [];
   usageCampusGrouped = []; usageHasWindow = false; usageLotCampusGrouped = [];
   renderUploadHistory();
+}
+
+/* ══════════════ 季溫度校正紀錄（每季 3/6/9/12 月）══════════════
+   存在 app_settings：fridge_calib_YYYY-MM（MM＝03/06/09/12）
+   { date, at:[第1次時間,第2次時間], fr:{ <fid>:{ m:[M6兩次], b:[冰箱主體兩次], t:[第1層溫度計兩次], adj:''|'是'|'否' } }, set:{ door,hi,delay,duty } }
+   誤差：兩次各自算 |M6－主體|，用差比較多的那次；填 Word 時小數捨去。調整設定預設否，差超過 2 度自動變是 */
+const FR_CAL_TPL = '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';
+const FR_CAL_SET = { door:'2', hi:'8', delay:'0', duty:'是' };
+const FR_CAL_KIND = [['m','M6 面板'],['b','冰箱主體'],['t','第1層溫度計']];
+let frCal = null, frCalAll = {}, frCalYm = '', frCalTab = 1, frCalPend = [], frCalTimer = null, frCalChain = Promise.resolve(true);
+const frCalQ = d => `${d.slice(0,4)}-${String(Math.ceil(+d.slice(5,7)/3)*3).padStart(2,'0')}`;   // 日期 → 那一季的月份
+const frCalYmText = ym => `${+ym.slice(0,4)-1911}年${+ym.slice(5,7)}月`;
+// 照冰箱名稱最後的號碼排（1～7），沒有號碼的放後面
+function frCalFridges(cfg){
+  const no = f => { const m = String(f.name||'').match(/(\d+)\D*$/); return m ? +m[1] : 9999; };
+  return ((cfg||frCfg||{}).fridges||[]).map((f,i)=>({f,i})).sort((a,b)=>no(a.f)-no(b.f) || a.i-b.i).map(x=>x.f);
+}
+function frCalV(rec, fid, k, i){ return ((((rec||{}).fr||{})[fid]||{})[k]||[])[i] || ''; }
+function frCalDone(rec, fid, i){ return FR_CAL_KIND.every(([k])=>frCalV(rec, fid, k, i)!==''); }
+function frCalCalc(rec, fid){
+  const d = [0,1].map(i=>{ const m = frCalV(rec,fid,'m',i), b = frCalV(rec,fid,'b',i); return m===''||b==='' ? null : Math.round((+m - +b)*100)/100; });
+  const both = d[0]!==null && d[1]!==null, max = both ? Math.max(Math.abs(d[0]), Math.abs(d[1])) : null;
+  const m1 = frCalV(rec,fid,'m',0), m2 = frCalV(rec,fid,'m',1);
+  const chg = m1===''||m2==='' ? null : Math.round((+m2 - +m1)*100)/100;
+  const adj = both ? ((((rec||{}).fr||{})[fid]||{}).adj || (max>2 ? '是' : '否')) : '';
+  return { d, max, err: both ? Math.floor(max) : null, chg, adj, use: both ? (Math.abs(d[1])>Math.abs(d[0]) ? 1 : 0) : null };
+}
+function frCalNew(ym){
+  const prev = Object.keys(frCalAll).filter(k=>k<ym).sort().at(-1);
+  return { date:'', at:['',''], fr:{}, set:{ ...FR_CAL_SET, ...((prev && frCalAll[prev].set)||{}) } };
+}
+async function frOpenCalib(ym){
+  if(!frCfg) frCfg = await frGet('fridge_config', null) || { hospital:'台大雲林', fridges:[], live:{} };
+  if(!frCfg.fridges.length){ alert('還沒有冰箱，請先按「＋ 新增冰箱」'); return; }
+  const { data, error } = await sb.from('app_settings').select('key,value').like('key', 'fridge_calib_%');
+  if(error){ alert('讀取失敗：'+error.message); return; }
+  frCalAll = {};
+  (data||[]).forEach(r=>{ if(!r.key.startsWith('fridge_calib_')) return; try{ frCalAll[r.key.slice(13)] = JSON.parse(r.value); }catch(e){} });
+  frCalPick(ym || frCalQ(todayStr()));
+}
+function frCalPick(ym){
+  frCalYm = ym;
+  frCal = frCalAll[ym] || frCalNew(ym);
+  const fs = frCalFridges(), full = i => fs.every(f=>frCalDone(frCal, f.id, i));
+  frCalTab = !full(0) ? 1 : !full(1) ? 2 : 3;
+  frCalRender();
+}
+async function frCalSwitch(ym){ if(await frCalFlush()) frCalPick(ym); else frCalRender(); }
+// 存檔：先讀最新的，再只蓋這次改的格子（手機填第1次、電腦填第2次也不會互相蓋掉）
+function frCalPut(path, v){
+  const set = o => { path.slice(0,-1).forEach((k,i)=>{ o[k] = o[k] || (typeof path[i+1]==='number' ? [] : {}); o = o[k]; }); o[path.at(-1)] = v; };
+  set(frCal); frCalPend.push(set);
+  clearTimeout(frCalTimer); frCalTimer = setTimeout(frCalFlush, 600);
+}
+function frCalFlush(){
+  clearTimeout(frCalTimer);
+  const ym = frCalYm;
+  frCalChain = frCalChain.then(async()=>{
+    const sets = frCalPend; if(!sets.length) return true;
+    frCalPend = [];
+    const st = t => { const el = document.getElementById('fr-cal-st'); if(el) el.textContent = t; };
+    st('儲存中…');
+    let msg = '';
+    try{
+      const { data, error } = await sb.from('app_settings').select('value').eq('key', 'fridge_calib_'+ym).maybeSingle();
+      if(error) msg = '儲存失敗：'+error.message;
+      else {
+        const rec = data && data.value ? JSON.parse(data.value) : frCalNew(ym);
+        sets.forEach(s=>s(rec));
+        if(await frSet('fridge_calib_'+ym, rec)){
+          frCalPend.forEach(s=>s(rec));   // 存檔途中又改的，先套回畫面用的資料
+          frCalAll[ym] = rec; if(frCalYm===ym) frCal = rec;
+          st('✓ 已儲存'); return true;
+        }
+      }
+    }catch(e){ msg = '儲存失敗：'+e.message; }
+    frCalPend = sets.concat(frCalPend); st('還沒存到，請再試一次');
+    if(msg) alert(msg);
+    return false;
+  });
+  return frCalChain;
+}
+async function frCalClose(){
+  if(!await frCalFlush()) return;
+  const ov = document.getElementById('fr-cal-ov'); if(ov) ov.remove();
+  renderCalibPanel(); remindRefreshSoon();
+}
+function frCalInput(el, fid, k, i){
+  let v = el.value.normalize('NFKC').replace(/[℃°C\s]/gi,'');
+  if(v!=='' && !/^-?\d+(\.\d+)?$/.test(v)){ alert('溫度請填數字，例如 4.3'); el.value = frCalV(frCal, fid, k, i); return; }
+  el.value = v;
+  if(v===frCalV(frCal, fid, k, i)) return;
+  frCalPut(['fr',fid,k,i], v);
+  if(k!=='t' && ((frCal.fr[fid]||{}).adj)) frCalPut(['fr',fid,'adj'], '');   // 溫度改了，調整設定重新判斷
+  if(v!=='' && !(frCal.at||[])[i]){ const t = new Date(); frCalPut(['at',i], `${todayStr()} ${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}`); }
+  if(v!=='' && !frCal.date) { frCalPut(['date'], todayStr()); const d = document.getElementById('fr-cal-date'); if(d) d.value = todayStr(); }
+  frCalHints();
+}
+// 只更新提示和進度，不重畫整張表（重畫會讓游標跳掉）
+function frCalHints(){
+  const fs = frCalFridges();
+  [0,1].forEach(i=>{ const el = document.getElementById('fr-cal-n'+(i+1)); if(el) el.textContent = `${fs.filter(f=>frCalDone(frCal,f.id,i)).length}/${fs.length}`; });
+  const at = document.getElementById('fr-cal-at'); if(at) at.innerHTML = frCalAtText();
+  if(frCalTab!==2) return;
+  fs.forEach((f,n)=>FR_CAL_KIND.forEach(([k])=>{ const el = document.getElementById(`fr-cal-h-${k}-${n}`); if(el) el.innerHTML = frCalHint(f.id, k); }));
+}
+function frCalHint(fid, k){
+  const a = frCalV(frCal,fid,k,0), same = k==='m' && frCalCalc(frCal,fid).chg===0;
+  return same ? '<span style="color:#C77700;font-weight:600">⚠ 沒變化</span>' : `第1次 ${a===''?'—':frEsc(a)}`;
+}
+function frCalAtText(){
+  const at = frCal.at||[], s = t => t ? `${+t.slice(5,7)}/${+t.slice(8,10)} ${t.slice(11)}` : '';
+  if(frCalTab===1) return at[0] ? `第1次開始填：${s(at[0])}` : '填完可以直接關掉，過一段時間再回來填第2次。';
+  return `第1次：${s(at[0])||'還沒填'}${at[1]?`　第2次：${s(at[1])}`:''}`;
+}
+// 按 Enter 跳下一格
+function frCalKey(e){
+  if(e.key!=='Enter') return; e.preventDefault();
+  const all = [...document.querySelectorAll('#fr-cal-ov .fr-cal-in')], nx = all[all.indexOf(e.target)+1];
+  if(nx){ nx.focus(); nx.select(); } else e.target.blur();
+}
+function frCalRender(){
+  let ov = document.getElementById('fr-cal-ov');
+  if(!ov){ ov = document.createElement('div'); ov.id = 'fr-cal-ov'; ov.style.cssText = 'position:fixed;inset:0;background:rgba(20,30,50,0.45);z-index:10000;overflow:auto;padding:16px 8px'; document.body.appendChild(ov); }
+  const fs = frCalFridges(), cur = frCalQ(todayStr());
+  const yms = [...new Set([cur, frCalYm, ...Object.keys(frCalAll)])].sort().reverse();
+  const cnt = i => fs.filter(f=>frCalDone(frCal,f.id,i)).length;
+  const tab = (n, t) => `<div class="subtab${frCalTab===n?' active':''}" onclick="frCalTab=${n};frCalRender()">${t}</div>`;
+  const th = 'padding:8px 4px;font-size:14px;font-weight:600;color:#1B3A6B;background:#F5F7FA;text-align:center;white-space:nowrap', td = 'padding:8px 4px;border-top:1px solid #eee;text-align:center;white-space:nowrap';
+  const gl = ';border-left:1px solid #dfe4ec';
+  let main;
+  if(frCalTab<3){
+    const i = frCalTab-1;
+    main = `<table data-nosort style="border-collapse:collapse;width:100%;max-width:620px;table-layout:fixed">
+      <thead><tr><th style="${th};width:25%">冰箱</th>${FR_CAL_KIND.map(([,t])=>`<th style="${th}">${t}</th>`).join('')}</tr></thead>
+      <tbody>${fs.map((f,n)=>`<tr><td style="${td};font-weight:600;color:#1B3A6B;font-size:15px;white-space:normal">${frEsc(f.name)}</td>${FR_CAL_KIND.map(([k,t])=>`<td style="${td}">
+        <input class="inp fr-cal-in" inputmode="decimal" enterkeyhint="next" autocomplete="off" aria-label="${frEsc(f.name)} ${t} 第${i+1}次" style="width:76px;text-align:center;font-size:18px;padding:8px 4px" value="${frEsc(frCalV(frCal,f.id,k,i))}" onfocus="this.select()" onkeydown="frCalKey(event)" onchange="frCalInput(this,'${f.id}','${k}',${i})">
+        ${i===1?`<div id="fr-cal-h-${k}-${n}" style="font-size:12px;color:#888;margin-top:3px">${frCalHint(f.id,k)}</div>`:''}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  } else {
+    const one = x => /^-?\d+$/.test(String(x)) ? x+'.0' : String(x);   // 5 → 5.0，跟 4.3 對齊
+    const val = (f,k,i) => frEsc((k==='b' ? String : x=>x===''?'':one(x))(frCalV(frCal,f.id,k,i))) || '<span style="color:#ccc">—</span>', sg = x => x===null ? '<span style="color:#ccc">—</span>' : (x>0?'+':'')+one(x);
+    const S = frCal.set||{}, si = (k,w) => `<input class="inp" inputmode="numeric" style="width:${w}px;text-align:center;font-size:14px;padding:4px" value="${frEsc(S[k]??'')}" onchange="frCalPut(['set','${k}'],this.value.trim())">`;
+    main = `<div style="overflow-x:auto"><table data-nosort style="border-collapse:collapse;width:100%;min-width:860px;font-size:15px">
+      <thead><tr><th rowspan="2" style="${th}">冰箱</th><th colspan="3" style="${th}${gl}">M6 面板</th><th colspan="2" style="${th}${gl}">冰箱主體</th><th colspan="2" style="${th}${gl}">第1層溫度計</th><th colspan="2" style="${th}${gl}">M6 － 主體</th><th rowspan="2" style="${th}${gl}">校驗誤差</th><th rowspan="2" style="${th}">調整設定</th></tr>
+      <tr>${['第1次','第2次','變化','第1次','第2次','第1次','第2次','第1次','第2次'].map((t,n)=>`<th style="${th};font-size:13px;font-weight:400${[0,3,5,7].includes(n)?gl:''}">${t}</th>`).join('')}</tr></thead>
+      <tbody>${fs.map(f=>{ const c = frCalCalc(frCal,f.id), dd = i => `<td style="${td}${i?'':gl}${c.use===i?';font-weight:700;color:#1B3A6B':';color:#888'}">${sg(c.d[i])}</td>`;
+        return `<tr><td style="${td};font-weight:600;color:#1B3A6B">${frEsc(f.name)}</td>
+        <td style="${td}${gl}">${val(f,'m',0)}</td><td style="${td}">${val(f,'m',1)}</td><td style="${td};color:#888">${c.chg===0?'<span style="color:#C77700;font-weight:600">⚠ 沒變化</span>':sg(c.chg)}</td>
+        <td style="${td}${gl}">${val(f,'b',0)}</td><td style="${td}">${val(f,'b',1)}</td><td style="${td}${gl}">${val(f,'t',0)}</td><td style="${td}">${val(f,'t',1)}</td>${dd(0)}${dd(1)}
+        <td style="${td}${gl};font-weight:700;font-size:17px;color:${c.max>2?'#A32D2D':'#1B3A6B'}">${c.err===null?'<span style="color:#ccc">—</span>':c.err}</td>
+        <td style="${td}">${c.adj===''?'<span style="color:#ccc">—</span>':['是','否'].map(v=>`<label style="margin:0 5px;cursor:pointer;${c.adj===v?(v==='是'?'color:#A32D2D;font-weight:600':''):'color:#888'}"><input type="radio" name="fr-cal-adj-${f.id}" ${c.adj===v?'checked':''} onchange="frCalPut(['fr','${f.id}','adj'],'${v}');frCalRender()"> ${v}</label>`).join('')}</td></tr>`; }).join('')}</tbody></table></div>
+      <div style="font-size:13px;color:#888;margin-top:10px">校驗誤差用差比較多的那次（粗體），小數捨去。差超過 2 度，調整設定會自動選「是」，也可以自己改。</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-top:14px;padding-top:14px;border-top:1px solid #eee;font-size:14px;color:#555">
+        <b style="color:#1B3A6B">Word 其他欄位</b>
+        <span>冰箱門警報開啟 ${si('door',48)} 分鐘</span><span>高溫警報值 ${si('hi',48)} ℃</span><span>警報延遲 ${si('delay',48)} 分鐘</span>
+        <span>值班溫控警報正常 ${['是','否'].map(v=>`<label style="margin-left:6px"><input type="radio" name="fr-cal-duty" ${S.duty===v?'checked':''} onchange="frCalPut(['set','duty'],'${v}')"> ${v}</label>`).join('')}</span></div>`;
+  }
+  ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:${frCalTab<3?660:1000}px;margin:0 auto;overflow:hidden">
+    <div style="background:#1B3A6B;color:#fff;padding:12px 16px;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center">
+      <span style="font-size:16px;font-weight:600">季溫度校正紀錄</span>
+      <span style="display:flex;gap:8px;align-items:center"><span id="fr-cal-st" style="font-size:13px;opacity:.85"></span>${frCalTab===3?'<button class="btn btn-sm" style="background:#fff" onclick="frCalExport()">📥 匯出 Word</button>':''}<button class="btn btn-sm" style="background:#fff" onclick="frCalClose()">儲存並關閉</button></span></div>
+    <div style="padding:14px 16px">
+      <div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:12px;font-size:14px;color:#666">
+        <label>季別 <select class="inp" style="width:auto;font-size:14px;padding:5px 8px" onchange="frCalSwitch(this.value)">${yms.map(y=>`<option value="${y}"${y===frCalYm?' selected':''}>${frCalYmText(y)}</option>`).join('')}</select></label>
+        <label>查核日期 <input type="date" id="fr-cal-date" class="inp" style="width:150px;font-size:14px;padding:5px 8px" value="${frEsc(frCal.date||'')}" onchange="frCalPut(['date'],this.value)"></label></div>
+      <div class="subtabs" style="margin-bottom:10px">${tab(1,`第1次 <span id="fr-cal-n1">${cnt(0)}/${fs.length}</span>`)}${tab(2,`第2次 <span id="fr-cal-n2">${cnt(1)}/${fs.length}</span>`)}${tab(3,'結果')}</div>
+      ${frCalTab<3?`<div id="fr-cal-at" style="font-size:13px;color:#888;margin-bottom:8px;min-height:18px">${frCalAtText()}</div>`:''}
+      ${main}
+    </div></div>`;
+}
+// 填進「季檢查溫度異常警報器」Word：原本的格子只填空格，冰箱名稱和日期標在格子右邊
+async function frCalExport(){
+  if(!await frCalFlush()) return;
+  const fs = frCalFridges(), miss = fs.filter(f=>!frCalDone(frCal,f.id,0) || !frCalDone(frCal,f.id,1));
+  if(miss.length && !await appConfirm(`${miss.map(f=>f.name).join('、')} 還沒填完。\n兩次的 M6 和主體沒填齊的，校驗誤差會留空白。`, { title:'還沒填完，要先匯出嗎？', okText:'照樣匯出' })) return;
+  const blob = await frCalBuildDocx(frCal, fs);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `季檢查溫度異常警報器_${frCalYmText(frCalYm)}.docx`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+}
+async function frCalBuildDocx(rec, fs){
+  const zip = await JSZip.loadAsync(FR_CAL_TPL, { base64:true });
+  const doc = new DOMParser().parseFromString(await zip.file('word/document.xml').async('string'), 'application/xml');
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main', by = (el, n) => [...el.getElementsByTagNameNS(W, n)];
+  const mk = (n, at, ...ch) => { const e = doc.createElementNS(W, 'w:'+n); Object.entries(at||{}).forEach(([k,v])=>e.setAttributeNS(W, 'w:'+k, v)); ch.forEach(c=>e.appendChild(c)); return e; };
+  const setT = (t, s) => { t.textContent = s; t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve'); };
+  // 一段裡的底線空格依序填 vals，方框依序打勾
+  const fill = (p, vals, ticks) => {
+    let g = -1, inU = false, b = 0;
+    by(p,'r').forEach(r=>{
+      const u = by(r,'u').length>0, t = by(r,'t')[0]; if(!t) return;
+      if(u){ if(!inU){ g++; setT(t, vals[g]===undefined||vals[g]==='' ? '    ' : ` ${vals[g]} `); } else setT(t, ''); }
+      else if(/[□■]/.test(t.textContent)) setT(t, t.textContent.replace(/[□■]/g, ()=>ticks[b++] ? '■' : '□'));
+      inU = u;
+    });
+  };
+  const tbl = by(doc,'tbl')[0];
+  while(by(tbl,'tr').length < fs.length) tbl.appendChild(by(tbl,'tr').at(-1).cloneNode(true));
+  by(tbl,'tblGrid')[0].appendChild(mk('gridCol', { w:'2600' }));
+  const S = rec.set||{}, [y,m,d] = String(rec.date||'').split('-'), dt = d ? `${+y-1911}/${m}/${d}` : '';
+  by(tbl,'tr').forEach((tr, n)=>{
+    const f = fs[n], tc = by(tr,'tc')[0], ps = by(tc,'p');
+    const c = f ? frCalCalc(rec, f.id) : { err:null, adj:'' };
+    fill(ps[2], [f?S.door:''], [f && !S.door, f && !!S.door]);
+    fill(ps[4], f ? [S.hi, S.delay] : [], []);
+    fill(ps[5], [c.err===null ? '' : c.err], [c.adj==='是', c.adj==='否']);
+    fill(ps[6], [], [f && S.duty==='是', f && S.duty==='否']);
+    const line = s => { const t = mk('t'); setT(t, s); return mk('p', {}, mk('r', {}, mk('rPr', {}, mk('rFonts', { ascii:'Times New Roman', eastAsia:'標楷體', hAnsi:'Times New Roman' }), mk('sz', { val:'20' })), t)); };
+    const nil = n => mk(n, { val:'nil' });
+    tr.appendChild(mk('tc', {}, mk('tcPr', {}, mk('tcW', { w:'2600', type:'dxa' }), mk('tcBorders', {}, nil('top'), nil('bottom'), nil('right'))), line(f ? f.name : ''), line(f ? dt : '')));
+  });
+  zip.file('word/document.xml', new XMLSerializer().serializeToString(doc));
+  return zip.generateAsync({ type:'blob', mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+}
+// 提醒：3、6、9、12 月的 20 號起，這一季還沒填完的冰箱
+async function fetchCalibPending(){
+  const t = todayStr(); if(+t.slice(5,7)%3 || +t.slice(8,10)<20) return [];
+  const cfg = await frGet('fridge_config', null); if(!cfg) return [];
+  const rec = await frGet('fridge_calib_'+t.slice(0,7), null);
+  return frCalFridges(cfg).map(f=>({ name:f.name, r1:frCalDone(rec,f.id,0), r2:frCalDone(rec,f.id,1) })).filter(x=>!x.r1 || !x.r2);
+}
+async function renderCalibPanel(){
+  const panel = document.getElementById('calib-panel'); if(!panel) return;
+  if(!me || me.role!=='admin'){ panel.style.display = 'none'; return; }
+  panel.style.display = '';
+  const body = document.getElementById('calib-panel-body');
+  let list; try{ list = await fetchCalibPending(); }catch(e){ body.innerHTML = `<div style="color:#A32D2D;font-size:13px">檢查失敗：${frEsc(e.message)}</div>`; return; }
+  document.getElementById('calib-count-badge').textContent = list.length ? `（${list.length}台）` : '';
+  masterBadgeCalib = list.length; refreshMasterTabBadge(masterBadgeHis);
+  if(!list.length){ body.innerHTML = '<div style="padding:12px;text-align:center;color:#bbb;font-size:14px">目前沒有要填的溫度校正</div>'; return; }
+  const l1 = list.filter(x=>!x.r1).map(x=>frEsc(x.name)), l2 = list.filter(x=>x.r1).map(x=>frEsc(x.name));
+  body.innerHTML = `<div style="font-size:14px;line-height:1.9;color:#555">${l1.length?`<div><b>第1次還沒填完</b>　${l1.join('、')}</div>`:''}${l2.length?`<div><b>剩第2次</b>　${l2.join('、')}</div>`:''}</div>
+    <button class="btn btn-sm" style="margin-top:8px" onclick="frOpenCalib()">去填寫 →</button>`;
 }
 
 /* ══════════════ 冷凍片快到期：本月（沒有就上個月）冰箱配置各層的冷凍片，效期在 2 個月內或已過期 ══════════════ */

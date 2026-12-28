@@ -67,7 +67,7 @@
 | `app_settings` | key/value JSON（用 `frGet` / `frSet` 讀寫） |
 | 其他 | users、overview_notes、usage_query_groups、lab_form_checks |
 
-**app_settings 的 key**：fridge_config、fridge_month_YYYY-MM、fridge_map_&lt;fid&gt;、fridge_card_&lt;fid&gt;、label_tool、recon_ok、tallychk_ok、usage_lot_ok、wv_override。
+**app_settings 的 key**：fridge_config、fridge_month_YYYY-MM、fridge_map_&lt;fid&gt;、fridge_card_&lt;fid&gt;、fridge_calib_YYYY-MM（季溫度校正，MM＝03/06/09/12）、label_tool、recon_ok、tallychk_ok、usage_lot_ok、wv_override。
 
 ---
 
@@ -101,10 +101,10 @@
     - 🔍 **全院對帳**：全院實品 vs 系統帳，再對照院內庫存判斷是「耗用報表少了」還是「實品少了」。有算式和各地點攤開。院區對帳列過的批號不重複列。
     - 📊 **NIIS 對帳**：系統帳 vs NIIS 帳。
   - B 批號與登記：待設定批號、劑別沒填齊、批號用完待停用、員工院區、手動修改、檢驗單。
-  - C 冰箱與撥補：冷凍片快到期、同品項多批號、撥補建議。
+  - C 冰箱與撥補：冷凍片快到期、季溫度校正（3/6/9/12 月 20 號起）、同品項多批號、撥補建議。
   - 每筆都有「確認沒問題」，按了就不再列出，數字有變會再出現。
 - **疫苗主檔**：依品項／依批號（批號、效期、剩幾天、目前數量、燈號）兩種看法。
-- **冰箱配置**：配置圖、溫流圖（匯出用院方範本，顏色要用原檔的佈景主題色）、監視卡（按月存）、冷凍片（每層填效期）、設備資料卡（Word 範本）、🏷 標籤列印（上次列印後有變動的品項、補印資訊卡、稀釋液獨立一張卡）。
+- **冰箱配置**：配置圖、溫流圖（匯出用院方範本，顏色要用原檔的佈景主題色）、監視卡（按月存）、冷凍片（每層填效期）、設備資料卡（Word 範本）、季溫度校正（M6／主體／第1層溫度計各記兩次，用差較多的那次算誤差、小數捨去，差超過 2 度調整設定＝是；匯出院方 Word）、🏷 標籤列印（上次列印後有變動的品項、補印資訊卡、稀釋液獨立一張卡）。
 - **管理總覽 / 每日總表 / 耗用查詢 / 月報表**。
 
 ---
