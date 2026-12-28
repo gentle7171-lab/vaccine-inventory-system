@@ -5899,22 +5899,31 @@ async function renderExpiryPanel(){
   const body = document.getElementById('expiry-panel-body');
   body.innerHTML = '<div style="padding:16px;text-align:center;color:#bbb">載入中...</div>';
 
-  const [{ data: lots }, { data: vmasterRows }] = await Promise.all([
-    sb.from('lot_details').select('drug_code8,campus,lot_no,status,expiry_date,current_qty').not('expiry_date','is',null),
-    sb.from('vaccine_master').select('drug_code8,tally_name,status,expiry_alert_days').eq('status','active')
+  const [{ data: lots }, { data: vmasterRows }, { data: lt, error: ltErr }] = await Promise.all([
+    fetchAllRows(()=>sb.from('lot_details').select('lot_id,drug_code8,campus,lot_no,status,expiry_date,used_dl,used_hw,used_wh')),
+    sb.from('vaccine_master').select('drug_code8,tally_name,status,expiry_alert_days').eq('status','active'),
+    fetchAllRows(()=>sb.from('tally_lot_records').select('drug_code8,campus,lot_no,tally_date,qty').gte('tally_date', shiftDate(todayStr(),-30)).order('tally_date'))
   ]);
+  // 各院區 30 天內最近一次的批號盤點量（跟提醒中心「同品項多批號」同一套算法）
+  const lastQty = {};
+  (lt||[]).forEach(x=>{ lastQty[x.drug_code8+'|'+x.lot_no+'|'+x.campus] = { q:Number(x.qty), d:x.tally_date }; });
   const vmap = {};
   (vmasterRows||[]).forEach(v=>{ vmap[v.drug_code8] = v; });
 
   const today = new Date(); today.setHours(0,0,0,0);
-  const items = activeLotGroupsFromRows(lots)
-    .filter(l => vmap[l.drug_code8]) // 排除已停用主檔的批號
+  // 同一批號各院區各有一筆：併成一行，燈號以主要那筆（藥庫→斗六→其他）為準，只列燈號有開的院區
+  const byLot = {};
+  activeLotGroupsFromRows(lots).forEach(l=>{ const k = l.drug_code8+'|'+l.lot_no; (byLot[k] = byLot[k] || []).push(l); });
+  const items = Object.values(byLot)
+    .map(g=>{ const p = g.find(x=>x.campus==='wh') || g.find(x=>x.campus==='dl') || g[0]; return { ...p, expiry_date: p.expiry_date || (g.find(x=>x.expiry_date)||{}).expiry_date }; })
+    .filter(l => l.expiry_date && vmap[l.drug_code8]) // 排除沒填效期、已停用主檔的批號
     .map(l=>{
       const v = vmap[l.drug_code8];
       const threshold = (v.expiry_alert_days!=null && v.expiry_alert_days>0) ? v.expiry_alert_days : expiryDefaultDays;
       const expDate = new Date(l.expiry_date);
       const daysLeft = Math.round((expDate - today) / 86400000);
-      return { ...l, name: v.tally_name, threshold, daysLeft, expired: daysLeft < 0 };
+      const sites = ['dl','hw','wh'].filter(c=>l['used_'+c]).map(c=>({ c, t: lastQty[l.drug_code8+'|'+l.lot_no+'|'+c] }));
+      return { ...l, sites, name: v.tally_name, threshold, daysLeft, expired: daysLeft < 0 };
     })
     .filter(it => it.daysLeft <= it.threshold)
     .sort((a,b) => a.daysLeft - b.daysLeft);
@@ -5930,20 +5939,25 @@ async function renderExpiryPanel(){
     return;
   }
 
-  body.innerHTML = `<div class="tbl-wrap"><table>
+  const SITE_COLOR = { dl:['#1B3A6B','#DCE8F6'], hw:['#155F45','#DCEFE3'], wh:['#8A5A12','#F5E6D0'] };
+  const sitePill = ({c,t}) => { const n = CAMPUS_LABEL[c], [fg,bg] = SITE_COLOR[c];
+    return `<span style="display:inline-block;margin:2px 5px 2px 0;padding:1px 9px;border-radius:9px;font-size:13px;white-space:nowrap;color:${fg};background:${bg}" title="${t?`${t.d} 盤點 ${t.q}`:'近 30 天沒有這個批號的盤點'}">${t?`<span class="no-export">${n} </span><span data-xl="${n}">${t.q}</span>`:`<span data-xl="${n}">${n}</span>`}</span>`; };
+  body.innerHTML = `${ltErr?'<div style="font-size:13px;color:#A32D2D;margin-bottom:6px">盤點數量讀取失敗，請重新整理</div>':''}<div class="tbl-wrap"><table>
     <thead><tr>
-      <th>疫苗名稱</th><th style="width:70px">院區</th><th style="width:100px">批號</th>
-      <th style="width:100px">效期</th><th style="width:110px">狀態</th>
+      <th>疫苗名稱</th><th style="width:150px">批號</th><th style="width:110px">效期</th>
+      <th style="width:230px">在哪裡（最近盤點）</th><th style="width:70px">合計</th><th style="width:130px">狀態</th>
     </tr></thead>
     <tbody>${items.map(it=>{
       const statusText = it.expired ? `已過期 ${Math.abs(it.daysLeft)} 天` : `剩 ${it.daysLeft} 天`;
       const color = it.expired ? '#A32D2D' : '#C77700';
+      const known = it.sites.filter(x=>x.t);
       return `<tr>
-        <td><span data-xl="盤點表名稱">${it.name}</span><div data-xl="藥品8碼" style="font-size:11px;color:#999;font-family:monospace">${it.drug_code8}</div></td>
-        <td>${CAMPUS_LABEL[it.campus]||it.campus}</td>
-        <td style="font-family:monospace">${it.lot_no}</td>
-        <td>${it.expiry_date}</td>
-        <td style="color:${color};font-weight:600">${it.expired?'⚠️ ':'⏰ '}${statusText}</td>
+        <td><span data-xl="盤點表名稱">${frEsc(it.name)}</span><div data-xl="藥品8碼" style="font-size:11px;color:#999;font-family:monospace">${it.drug_code8}</div></td>
+        <td style="font-family:monospace">${frEsc(it.lot_no)}</td>
+        <td style="white-space:nowrap">${it.expiry_date}</td>
+        <td>${it.sites.map(sitePill).join('') || '<span style="font-size:13px;color:#A32D2D">三個院區都沒開燈</span>'}</td>
+        <td style="font-weight:600">${known.length ? known.reduce((a,x)=>a+x.t.q,0) : '—'}</td>
+        <td style="color:${color};font-weight:600;white-space:nowrap">${it.expired?'⚠️ ':'⏰ '}${statusText}</td>
       </tr>`;
     }).join('')}</tbody>
   </table></div>`;
