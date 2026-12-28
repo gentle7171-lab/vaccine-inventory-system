@@ -2483,6 +2483,27 @@ table.as-off th.as-th{cursor:default !important}
   .inv-input{width:96px;padding:11px 8px;font-size:20px}
   .inv-note{max-width:110px !important;padding:11px 8px !important}
 }
+.fr-row{display:grid;grid-template-columns:140px minmax(0,1fr) 116px;gap:14px;padding:10px 14px;border-top:1px solid #eee;align-items:start}
+.fr-row.fr-rowh{padding:6px 14px;font-size:13px;color:#888}
+.fr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}
+.fr-card{border:1px solid #d5d9e2;border-radius:8px;padding:7px 10px;background:#fff;cursor:grab;min-width:0}
+.fr-add{border:1px dashed #cfd6e2;border-radius:8px;background:none;color:#999;font-size:13px;font-family:inherit;min-height:52px;cursor:pointer}
+.fr-add:hover{border-color:#1B3A6B;color:#1B3A6B}
+.fr-mt{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+.fr-mt th{padding:7px 8px;font-size:13px;font-weight:400;color:#888;text-align:center;white-space:nowrap;background:#FAFBFD}
+.fr-mt td{padding:6px 8px;text-align:center;border-top:1px solid #f0f0f0;white-space:nowrap}
+.fr-mt th.l,.fr-mt td.l{text-align:left;padding-left:16px}
+.fr-mt tr.top td{border-top-color:#cfd6e2}
+.fr-mt td.fr-band{text-align:left;font-weight:600;color:#1B3A6B;background:#F5F7FA;border-top-color:#cfd6e2;padding:7px 14px}
+.fr-mt .stk{position:sticky;right:0;background:#fff}
+.fr-mt th.stk{background:#FAFBFD}
+@media (max-width:640px){
+  .fr-row{grid-template-columns:1fr auto;gap:8px 10px}
+  .fr-row.fr-rowh{display:none}
+  .fr-mt td.l{white-space:normal;padding:6px 56px 6px 6px}
+  .fr-mt th.l{padding-left:6px}
+  .fr-row .fr-grid{grid-column:1 / -1;grid-row:2;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 .save-bar{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:#fff;border:1px solid #e8e8e8;margin-top:12px;border-radius:12px}
 
 .btn{display:inline-flex;align-items:center;gap:5px;padding:7px 14px;font-size:15px;border-radius:8px;border:1px solid #e0e0e0;background:#fff;color:#1a1a1a;cursor:pointer;font-family:inherit}
@@ -4043,7 +4064,7 @@ input[type=number]{-moz-appearance:textfield}
     <h3>疫苗位置</h3>
     <div class="fg"><label>品項</label><select id="fri-code" class="inp" onchange="frItemPicked()"></select></div>
     <div class="fg"><label>報表顯示名稱</label><input id="fri-label" class="inp" placeholder="例：HAB(幼兒)、PCV20(成人)"></div>
-    <div style="display:flex;gap:10px">
+    <div style="display:flex;gap:10px;align-items:flex-end">
       <div class="fg" style="flex:1"><label>溫度監視卡效期 <span style="font-size:11px;color:#999">（存在目前月份）</span></label><input id="fri-exp" class="inp" placeholder="例：116.9.9"></div>
       <div class="fg" style="flex:1"><label>監視卡號碼</label><input id="fri-no" class="inp" placeholder="例：5252"></div>
     </div>
@@ -6535,7 +6556,40 @@ let frCfg = null, frMonth = null, frMaps = {}, frItems = [], frDrag = null, frMo
 const FR_KEYS = ['bLmin','bLmax','bRmin','bRmax','fLmin','fLmax','fRmin','fRmax'];
 async function frGet(key, def){ const { data } = await sb.from('app_settings').select('value').eq('key', key).maybeSingle(); try{ return data && data.value ? JSON.parse(data.value) : def; }catch(e){ return def; } }
 async function frSet(key, val){ const { error } = await sb.from('app_settings').upsert({ key, value: JSON.stringify(val), updated_by: me.emp_id, updated_at: new Date().toISOString() }, { onConflict:'key' }); if(error) alert('儲存失敗：'+error.message); return !error; }
-const frSaveCfg = () => frSet('fridge_config', frCfg);
+// 冰箱配置存檔時，這個月的疫苗清單也一起更新
+const frSaveCfg = async () => { const ok = await frSet('fridge_config', frCfg); if(ok && frMonth && !frIsPast()) frSaveMonthSoon(); return ok; };
+/* 每個月各自存一份疫苗清單 fridge_month_YYYY-MM.layout：這個月跟著冰箱配置更新，過了就固定，月報表也照當月的印 */
+const frCurYm = () => todayStr().slice(0,7);
+const frIsPast = () => document.getElementById('fr-month').value < frCurYm();
+const frMonthFridges = () => frIsPast() ? (frMonth.layout||[]) : (frCfg.fridges||[]);
+const frLayoutOf = (keep) => (frCfg.fridges||[]).map(f=>({ id:f.id, name:f.name, reportLabel:f.reportLabel||'', layers:f.layers, items:(f.items||[]).filter(keep||(()=>true)).map(it=>({ id:it.id, code8:it.code8, label:it.label, layer:it.layer })) }));
+// 存檔用的月份資料
+function frMonthData(ym, md){ const { _prevColor, ...d } = md; if(ym===frCurYm()) d.layout = frLayoutOf(); return d; }
+// 以前沒有存清單的月份：用那個月留下的監視卡、變色紀錄往回推，推完就固定
+function frGuessLayout(md){
+  const cards = md.cards||{}, color = md.color||{};
+  md.layout = frLayoutOf(it=>cards[it.id] || color[it.id]);
+  if(!md.cards){ md.cards = {}; (frCfg.fridges||[]).forEach(f=>(f.items||[]).forEach(it=>{ if(color[it.id] && (it.cardExp||it.cardNo)) md.cards[it.id] = { exp:it.cardExp||'', no:it.cardNo||'' }; })); }
+  return md;
+}
+async function frLockPast(){
+  if(!(frCfg.fridges||[]).length) return;   // 配置沒讀到就不要推，免得存成空的
+  const { data, error } = await sb.from('app_settings').select('key,value').like('key', 'fridge_month_%');
+  if(error) return;
+  for(const x of (data||[])){
+    if(!x.key.startsWith('fridge_month_') || x.key.slice(13) >= frCurYm()) continue;
+    let md; try{ md = JSON.parse(x.value); }catch(e){ continue; }
+    if(md && !md.layout) await frSet(x.key, frGuessLayout(md));
+  }
+}
+// 以前的月份：把當時沒有的品項從那個月的清單拿掉（不影響現在的冰箱配置）
+async function frLayoutDel(fid, id){
+  const f = (frMonth.layout||[]).find(x=>x.id===fid), it = f && f.items.find(x=>x.id===id); if(!it || !frIsPast()) return;
+  const ym = document.getElementById('fr-month').value;
+  if(!await appConfirm(`只會從 ${frCalYmText(ym)} 的清單和月報表拿掉，現在的冰箱配置不受影響。`, { title:`${frCalYmText(ym)} 沒有「${it.label}」？`, okText:'拿掉' })) return;
+  if(document.getElementById('fr-month').value!==ym) return;
+  f.items = f.items.filter(x=>x!==it); renderFridge(); frSaveMonthSoon();
+}
 const frEsc = t => String(t==null?'':t).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const frId = () => 'x'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 
@@ -6563,24 +6617,30 @@ async function initFridgeTab(){
   frItems = data || [];
   frMaps = {};
   for(const f of frCfg.fridges) frMaps[f.id] = await frGet('fridge_map_'+f.id, []);
+  await frFlushMonth(); await frLockPast();
   await frLoadMonth();
 }
 async function frLoadMonth(){
   await frFlushMonth();   // 上一個月份還沒存的先存好
-  const ym = document.getElementById('fr-month').value;
-  frMonth = await frGet('fridge_month_'+ym, null);
-  if(!frMonth){
-    // 新的月份：冷凍片沿用上個月，變色情況留空（顯示上月數值當參考）
-    const prev = await frGet('fridge_month_'+shiftYm(ym,-1), null);
-    // 監視卡效期／號碼按月份存：新月份沿用上個月的
-    frMonth = { color:{}, packs: prev ? JSON.parse(JSON.stringify(prev.packs||[])) : [], cards: prev && prev.cards ? JSON.parse(JSON.stringify(prev.cards)) : frCardsFromCfg(), layerPacks: prev && prev.layerPacks ? JSON.parse(JSON.stringify(prev.layerPacks)) : {}, breakTime:'', breakReason:'', _prevColor: prev ? prev.color||{} : {} };
-  } else {
-    frMonth._prevColor = (await frGet('fridge_month_'+shiftYm(ym,-1), {})).color || {};
-    if(!frMonth.cards){ frMonth.cards = frCardsFromCfg(); const { _prevColor, ...d } = frMonth; await frSet('fridge_month_'+ym, d); } // 舊月份第一次打開：把當時的監視卡資料固定下來
-  }
+  const ym = document.getElementById('fr-month').value; if(!ym) return;
+  // 讀取失敗要停下來，不能當成「沒有資料」，不然會用空白蓋掉原本的紀錄
+  const { data: rows, error } = await sb.from('app_settings').select('key,value').in('key', ['fridge_month_'+ym, 'fridge_month_'+shiftYm(ym,-1)]);
+  if(error){ alert('讀取失敗：'+error.message); return; }
+  if(document.getElementById('fr-month').value!==ym) return;   // 讀取途中又換了月份
+  const get = k => { const x = (rows||[]).find(r=>r.key==='fridge_month_'+k); return x && x.value ? JSON.parse(x.value) : null; };
+  const cur = get(ym), prev = get(shiftYm(ym,-1)), copy = x => JSON.parse(JSON.stringify(x));
+  if(cur) frMonth = cur;
+  // 新的月份：冷凍片、監視卡沿用上個月，變色情況留空（顯示上月數值當參考）
+  else frMonth = { color:{}, packs: copy((prev&&prev.packs)||[]), cards: prev && prev.cards ? copy(prev.cards) : (frIsPast() ? {} : frCardsFromCfg()), layerPacks: copy((prev&&prev.layerPacks)||{}), breakTime:'', breakReason:'' };
+  if(frIsPast()){ if(!frMonth.layout){ if(!cur && prev && prev.layout) frMonth.layout = copy(prev.layout); else frGuessLayout(frMonth); } }
+  else if(!frMonth.cards) frMonth.cards = frCardsFromCfg();
+  frMonth.color = frMonth.color || {}; frMonth.packs = frMonth.packs || [];
+  frMonth._prevColor = (prev && prev.color) || {};
   frMonth.cards = frMonth.cards || {};
   while(frMonth.packs.length < 9) frMonth.packs.push({ exp:'', broken:'否' });
   renderFridge();
+  // 這個月打開過就把目前的清單存起來，月底過了才有當月的清單可以用
+  if(ym===frCurYm() && frCfg.fridges.length && (!cur || JSON.stringify(cur.layout||null)!==JSON.stringify(frLayoutOf()))) frSaveMonthSoon();
 }
 // 監視卡：每個月份各自保存；沒有該月資料時用冰箱設定裡最新的
 function frCardsFromCfg(){ const c = {}; (frCfg.fridges||[]).forEach(f=>(f.items||[]).forEach(it=>{ if(it.cardExp||it.cardNo) c[it.id] = { exp: it.cardExp||'', no: it.cardNo||'' }; })); return c; }
@@ -6590,16 +6650,15 @@ function frCard(it){ const c = frMonth && frMonth.cards && frMonth.cards[it.id];
 function frPacksOn(fid, n){ return (((frMonth && frMonth.layerPacks) || {})[fid+'|'+n]) || []; }
 function frPackList(){
   const out = [];
-  (frCfg.fridges||[]).forEach(f=>{ for(let n=1;n<=f.layers;n++) frPacksOn(f.id, n).forEach((p,k)=>out.push({ ...p, fid:f.id, fname:f.name, n, k })); });
+  frMonthFridges().forEach(f=>{ for(let n=1;n<=f.layers;n++) frPacksOn(f.id, n).forEach((p,k)=>out.push({ ...p, fid:f.id, fname:f.name, n, k })); });
   return out;
 }
 function frPackChips(fid, n){
   const on = frPacksOn(fid, n);
-  const rows = on.map((p,k)=>`<div style="margin-top:5px;display:flex;align-items:center;gap:4px;width:100%">
-      <span style="font-size:12px;color:#378ADD;flex-shrink:0">❄</span>
-      <input class="inp" style="width:66px;min-width:0;box-sizing:border-box;font-size:12px;padding:2px 4px;height:24px" placeholder="2027.07" value="${frEsc(p.exp)}" onchange="frPackEdit('${fid}',${n},${k},this.value)">
-      <span style="cursor:pointer;color:#aaa;font-size:14px;line-height:1;flex-shrink:0;padding:0 2px" title="拿掉" onclick="frPackDel('${fid}',${n},${k})">×</span></div>`).join('');
-  const add = on.length >= 2 ? '' : `<button class="btn btn-sm" style="margin-top:5px;font-size:12px;padding:1px 8px;height:24px" onclick="frPackAdd('${fid}',${n})">＋ 冷凍片</button>`;
+  const rows = on.map((p,k)=>`<div style="margin-bottom:5px;display:flex;align-items:center;gap:4px">
+      <input class="inp" style="width:84px;box-sizing:border-box;font-size:13px;padding:3px 6px;height:28px;text-align:center" placeholder="2027.07" value="${frEsc(p.exp)}" onchange="frPackEdit('${fid}',${n},${k},this.value)">
+      <span style="cursor:pointer;color:#aaa;font-size:15px;line-height:1;padding:0 3px" title="拿掉" onclick="frPackDel('${fid}',${n},${k})">×</span></div>`).join('');
+  const add = on.length >= 2 ? '' : `<button class="btn btn-sm" style="font-size:12px;padding:2px 8px;height:28px;white-space:nowrap" onclick="frPackAdd('${fid}',${n})">＋ 冷凍片</button>`;
   return rows + add;
 }
 function frPackAdd(fid, n){
@@ -6636,7 +6695,7 @@ function frPackSplit(f, n, side){
 }
 function frSaveMonthSoon(){
   const ym = document.getElementById('fr-month').value, md = frMonth;   // 先記住是哪個月，存檔前換月份也不會存錯
-  frMonthJob = ()=>{ const { _prevColor, ...d } = md; return frSet('fridge_month_'+ym, d); };
+  frMonthJob = ()=>frSet('fridge_month_'+ym, frMonthData(ym, md));
   clearTimeout(frMonthTimer); frMonthTimer = setTimeout(frFlushMonth, 600);
 }
 async function frFlushMonth(){ clearTimeout(frMonthTimer); const job = frMonthJob; frMonthJob = null; if(job) await job(); }
@@ -6685,7 +6744,7 @@ function renderFridge(){
   const ym = document.getElementById('fr-month').value;
   const pg = frPackGroups(), pkTotal = pg.reduce((a,x)=>a+x.count,0);
   const packHtml = `<div style="background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:14px">
-    <div style="font-size:15px;font-weight:600;color:#1B3A6B;margin-bottom:6px">❄️ ${ym.replace('-','/')} 冷凍片 <span style="font-size:12px;font-weight:400;color:#999">照「冰箱配置」各層填的效期自動整理，共 ${pkTotal} 片</span></div>
+    <div style="font-size:15px;font-weight:600;color:#1B3A6B;margin-bottom:6px">❄️ ${frCalYmText(ym)} 冷凍片 <span style="font-size:12px;font-weight:400;color:#999">照「冰箱配置」各層填的效期自動整理，共 ${pkTotal} 片</span></div>
     ${pg.length>9?`<div style="font-size:13px;color:#A32D2D;margin-bottom:6px">有 ${pg.length} 種效期，月報表冷凍片欄位只有 9 格，第 10 種以後不會印出。</div>`:''}
     ${pg.length ? `<table style="border-collapse:collapse;font-size:14px;width:100%;table-layout:fixed">
       <colgroup><col style="width:96px"><col style="width:64px"><col><col style="width:84px"></colgroup>
@@ -6710,18 +6769,18 @@ function renderFridge(){
     const layerRows = Array.from({length:f.layers}, (_,i)=>{
       const n = i+1, tag = rank ? rank.label[i] : '', st = rank ? rank.st[i] : null;
       const its = f.items.filter(it=>it.layer===n);
-      return `<div class="fr-layer" data-fid="${f.id}" data-layer="${n}" ondragover="event.preventDefault();this.style.background='#EEF3FA'" ondragleave="this.style.background=''" ondrop="frDrop(event,this)" style="display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-top:1px solid #eee;min-height:52px">
-        <div style="width:112px;flex-shrink:0;padding-right:6px;box-sizing:border-box"><div style="font-weight:600;color:#1B3A6B">第${n}層</div>
-          ${tag?`<span style="display:inline-block;margin-top:3px;font-size:12px;color:#fff;background:${FR_TAG[tag]};border-radius:8px;padding:1px 7px">${tag}</span>`:''}
-          ${st&&st.lo!==null?`<div style="font-size:11px;color:#999;margin-top:2px">${st.lo}～${st.hi}℃</div>`:''}
-          ${frPackChips(f.id, n)}</div>
-        <div style="flex:1;display:flex;flex-wrap:wrap;gap:6px">${its.map(it=>{
-          const live = !!frCfg.live[it.code8];
-          return `<div draggable="true" ondragstart="frDrag={fid:'${f.id}',id:'${it.id}'}" ondragover="event.preventDefault();event.stopPropagation();this.style.boxShadow='-3px 0 0 #1B3A6B'" ondragleave="this.style.boxShadow=''" ondrop="this.style.boxShadow='';frDropItem(event,'${f.id}','${it.id}')" title="拖曳可換層或調整順序" style="border:1px solid ${live?'#0E7C86':'#d5d9e2'};border-radius:8px;padding:6px 8px;background:#fff;min-width:150px;cursor:grab">
-            <div style="display:flex;justify-content:space-between;gap:6px"><span style="font-weight:600;cursor:pointer" onclick="frEditItem('${f.id}','${it.id}')">${frEsc(it.label)}</span>${live?'<span style="font-size:11px;color:#0E7C86">活性減毒</span>':''}</div>
-            <div style="font-size:12px;color:#666">監視卡 ${frEsc(frCard(it).exp)||'—'}${frCard(it).no?`（${frEsc(frCard(it).no)}）`:''}</div>
+      return `<div class="fr-layer fr-row" data-fid="${f.id}" data-layer="${n}" ondragover="event.preventDefault();this.style.background='#EEF3FA'" ondragleave="this.style.background=''" ondrop="frDrop(event,this)">
+        <div><div style="display:flex;align-items:center;gap:6px;white-space:nowrap"><span style="font-size:15px;font-weight:600;color:#1B3A6B">第${n}層</span>
+          ${tag?`<span style="font-size:12px;color:#fff;background:${FR_TAG[tag]};border-radius:8px;padding:1px 7px">${tag}</span>`:''}</div>
+          ${st&&st.lo!==null?`<div style="font-size:12px;color:#999;margin-top:3px">${st.lo}～${st.hi}℃</div>`:''}</div>
+        <div class="fr-grid">${its.map(it=>{
+          const live = !!frCfg.live[it.code8], cd = frCard(it);
+          return `<div class="fr-card" draggable="true" ondragstart="frDrag={fid:'${f.id}',id:'${it.id}'}" ondragover="event.preventDefault();event.stopPropagation();this.style.boxShadow='-3px 0 0 #1B3A6B'" ondragleave="this.style.boxShadow=''" ondrop="this.style.boxShadow='';frDropItem(event,'${f.id}','${it.id}')" title="拖曳可換層或調整順序"${live?' style="border-color:#0E7C86"':''}>
+            <div style="font-size:15px;font-weight:600;cursor:pointer" onclick="frEditItem('${f.id}','${it.id}')">${frEsc(it.label)}</div>
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 6px;font-size:12px;color:#777;margin-top:2px"><span title="監視卡效期（號碼）">${cd.exp?frEsc(cd.exp):'監視卡未填'}${cd.no?`（${frEsc(cd.no)}）`:''}</span>${live?'<span style="color:#0E7C86">活性減毒</span>':''}</div>
           </div>`; }).join('')}
-          <button class="btn btn-sm" style="font-size:12px;align-self:center" onclick="frEditItem('${f.id}',null,${n})">＋</button></div>
+          <button class="fr-add" onclick="frEditItem('${f.id}',null,${n})">＋ 疫苗</button></div>
+        <div>${frPackChips(f.id, n)}</div>
       </div>`;
     }).join('');
     return `<div style="background:#fff;border:1px solid #e3e3e3;border-radius:12px;margin-bottom:14px;overflow:hidden">
@@ -6732,21 +6791,23 @@ function renderFridge(){
         <button class="btn btn-sm" onclick="frEditFridge('${f.id}')">✏️ 設定</button>
       </div>
       ${w.length?`<div style="padding:8px 14px;border-bottom:1px solid #eee">${w.map(x=>`<div style="font-size:13px;margin:2px 0;color:${x.lv==='bad'?'#A32D2D':x.lv==='warn'?'#C77700':'#666'}">${x.lv==='info'?'ⓘ':'⚠'} ${frEsc(x.t)}</div>`).join('')}</div>`:''}
+      <div class="fr-row fr-rowh"><div>層</div><div>疫苗・監視卡效期（號碼）</div><div>❄ 冷凍片效期</div></div>
       ${layerRows}
     </div>`;
   }).join('');
   const noFr = '<div style="padding:24px;text-align:center;color:#bbb;background:#fff;border:1px solid #e8e8e8;border-radius:12px">還沒有冰箱，到「冰箱配置」按「＋ 新增冰箱」</div>';
   const th = 'padding:8px;font-size:13px;font-weight:600;color:#1B3A6B;background:#F5F7FA;text-align:center;white-space:nowrap', td = 'padding:7px 8px;border-top:1px solid #f0f0f0;text-align:center;white-space:nowrap';
-  // 每月紀錄：變色情況一張表，由上往下填
-  const colorRows = frCfg.fridges.map(f=>f.items.slice().sort((a,b)=>a.layer-b.layer).map((it,k)=>{
-    const cd = frCard(it), top = k===0 ? ';border-top:1px solid #cfd6e2' : '';
-    return `<tr><td style="${td}${top};font-weight:600;color:#1B3A6B">${k===0?frEsc(f.name):''}</td><td style="${td}${top};color:#666">第${it.layer}層</td><td style="${td}${top};font-weight:600">${frEsc(it.label)}</td>
-      <td style="${td}${top};color:#555"><span style="cursor:pointer;border-bottom:1px dashed #bbb" title="點我修改監視卡效期、號碼" onclick="frEditItem('${f.id}','${it.id}')">${cd.exp?frEsc(cd.exp)+(cd.no?`（${frEsc(cd.no)}）`:''):'未填'}</span></td>
-      <td style="${td}${top};color:#888">${frEsc(frMonth._prevColor[it.id]||'')||'—'}</td>
-      <td style="${td}${top};position:sticky;right:0;background:#fff"><input list="fr-color-list" class="inp" aria-label="${frEsc(f.name)} ${frEsc(it.label)} 本月變色" style="width:92px;text-align:center;font-size:14px;padding:5px 6px" value="${frEsc(frMonth.color[it.id]||'')}" onchange="frMonth.color['${it.id}']=this.value.trim();frSaveMonthSoon()"></td></tr>`; }).join('')).join('');
-  document.getElementById('fr-month-body').innerHTML = (!frCfg.fridges.length ? noFr : `<div style="background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:14px 16px;margin-bottom:14px">
-    <div style="font-size:15px;font-weight:600;color:#1B3A6B;margin-bottom:8px">🌡 ${ym.replace('-','/')} 監視卡變色情況</div>
-    ${colorRows?`<div style="overflow-x:auto"><table data-nosort style="border-collapse:collapse;width:100%;font-size:14px"><thead><tr>${['冰箱','層','疫苗','監視卡','上月','本月變色'].map((t,i)=>`<th style="${th}${i===5?';position:sticky;right:0':''}">${t}</th>`).join('')}</tr></thead><tbody>${colorRows}</tbody></table></div>`:'<div style="font-size:13px;color:#bbb">冰箱裡還沒有疫苗，到「冰箱配置」各層按「＋」加入</div>'}</div>`) + packHtml;
+  // 每月紀錄：一台冰箱一段，同一層合併成一格；以前的月份照當月的清單
+  const past = frIsPast(), mm = +ym.slice(5,7);
+  const colorRows = frMonthFridges().filter(f=>f.items.length).map(f=>`<tr><td colspan="6" class="fr-band">🧊 ${frEsc(f.name)}</td></tr>` + Array.from({length:f.layers}, (_,i)=>i+1).map(n=>{
+    const its = f.items.filter(it=>it.layer===n);
+    return its.map((it,k)=>{ const cd = frCard(it), ed = (t, ttl) => `<span style="cursor:pointer;border-bottom:1px dashed #ccc" title="點我修改${ttl}" onclick="frEditItem('${f.id}','${it.id}')">${t?frEsc(t):'<span style="color:#bbb">未填</span>'}</span>`;
+      return `<tr${k===0?' class="top"':''}>${k===0?`<td rowspan="${its.length}" style="font-weight:600;color:#1B3A6B">第${n}層</td>`:''}<td class="l" style="font-weight:600">${frEsc(it.label)}</td>
+      <td>${ed(cd.exp,'監視卡效期')}</td><td>${ed(cd.no,'監視卡號碼')}</td><td style="color:#888">${frEsc(frMonth._prevColor[it.id]||'')||'—'}</td>
+      <td class="stk"><input list="fr-color-list" class="inp" aria-label="${frEsc(f.name)} ${frEsc(it.label)} 本月變色" style="width:92px;text-align:center;font-size:14px;padding:5px 6px" value="${frEsc(frMonth.color[it.id]||'')}" onchange="frMonth.color['${it.id}']=this.value.trim();frSaveMonthSoon()">${past?`<span style="cursor:pointer;color:#aaa;font-size:16px;padding:0 0 0 8px" title="這個月沒有這個品項，拿掉" onclick="frLayoutDel('${f.id}','${it.id}')">×</span>`:''}</td></tr>`; }).join(''); }).join('')).join('');
+  document.getElementById('fr-month-body').innerHTML = (!past && !frCfg.fridges.length ? noFr : `<div style="background:#fff;border:1px solid #e8e8e8;border-radius:12px;overflow:hidden;margin-bottom:14px">
+    <div style="display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:space-between;padding:12px 16px"><span style="font-size:15px;font-weight:600;color:#1B3A6B">${frCalYmText(ym)} 監視卡變色情況</span>${past?`<span style="font-size:13px;color:#888">🔒 照 ${mm} 月當時的疫苗，不跟現在的配置變動。當時沒有的品項按 × 拿掉</span>`:''}</div>
+    ${colorRows?`<div style="overflow-x:auto"><table data-nosort class="fr-mt"><colgroup><col style="width:11%"><col><col style="width:16%"><col style="width:12%"><col style="width:12%"><col style="width:150px"></colgroup><thead><tr><th>層</th><th class="l">疫苗</th><th>監視卡效期</th><th>號碼</th><th>上月</th><th class="stk">本月變色</th></tr></thead><tbody>${colorRows}</tbody></table></div>`:`<div style="font-size:13px;color:#bbb;padding:0 16px 16px">${past?'這個月沒有監視卡和變色紀錄':'冰箱裡還沒有疫苗，到「冰箱配置」各層按「＋ 疫苗」加入'}</div>`}</div>`) + packHtml;
   // 溫流圖・設備資料卡：一台一行
   document.getElementById('fr-files-body').innerHTML = !frCfg.fridges.length ? noFr : `<div style="background:#fff;border:1px solid #e8e8e8;border-radius:12px;overflow-x:auto"><table data-nosort style="border-collapse:collapse;width:100%;font-size:14px"><thead><tr>${['冰箱','最近一次溫流量測','溫流圖','設備資料卡'].map(t=>`<th style="${th}">${t}</th>`).join('')}</tr></thead><tbody>${frCfg.fridges.map(f=>{ const mp = (frMaps[f.id]||[])[0];
     return `<tr><td style="${td};font-weight:600;color:#1B3A6B">${frEsc(f.name)}</td><td style="${td}">${mp?`${frEsc(mp.start)}～${frEsc(mp.end)}`:'<span style="color:#C77700">還沒有量測</span>'}</td>
@@ -7437,15 +7498,18 @@ async function lbImport(input){
 
 // 疫苗卡片
 function frEditItem(fid, id, layer){
-  const f = frCfg.fridges.find(x=>x.id===fid), it = id ? f.items.find(x=>x.id===id) : null;
-  const d = document.getElementById('modal-fr-item'); d.dataset.fid = fid; d.dataset.id = id || '';
+  const past = frIsPast(), f = frMonthFridges().find(x=>x.id===fid), it = id ? f.items.find(x=>x.id===id) : null;
+  const d = document.getElementById('modal-fr-item');
+  d.querySelector('h3').textContent = past ? `${frCalYmText(document.getElementById('fr-month').value)}　${it.label}` : '疫苗位置';
+  ['fri-code','fri-label','fri-layer'].forEach(k=>{ document.getElementById(k).closest('.fg').style.display = past ? 'none' : ''; });
+  document.getElementById('fri-live').closest('label').style.display = past ? 'none' : 'flex'; d.dataset.fid = fid; d.dataset.id = id || '';
   document.getElementById('fri-code').innerHTML = '<option value="">選擇品項...</option>' + frItems.map(v=>`<option value="${v.drug_code8}"${it&&it.code8===v.drug_code8?' selected':''}>${frEsc(v.tally_name)}（${v.drug_code8}）</option>`).join('');
   document.getElementById('fri-label').value = it ? it.label : '';
   document.getElementById('fri-exp').value = it ? (frCard(it).exp||'') : '';
   document.getElementById('fri-no').value = it ? (frCard(it).no||'') : '';
   document.getElementById('fri-layer').innerHTML = Array.from({length:f.layers},(_,i)=>`<option value="${i+1}"${(it?it.layer:layer)===i+1?' selected':''}>第${i+1}層</option>`).join('');
   document.getElementById('fri-live').checked = it ? !!frCfg.live[it.code8] : false;
-  document.getElementById('fri-del').style.display = it ? '' : 'none';
+  document.getElementById('fri-del').style.display = it && !past ? '' : 'none';
   d.classList.add('open');
 }
 function frItemPicked(){
@@ -7454,6 +7518,10 @@ function frItemPicked(){
   document.getElementById('fri-live').checked = !!frCfg.live[c];
 }
 async function frSaveItem(){
+  if(frIsPast()){   // 以前的月份：只改那個月的監視卡，不動現在的配置
+    frMonth.cards[document.getElementById('modal-fr-item').dataset.id] = { exp: document.getElementById('fri-exp').value.trim(), no: document.getElementById('fri-no').value.trim() };
+    closeModal('modal-fr-item'); renderFridge(); frSaveMonthSoon(); return;
+  }
   const d = document.getElementById('modal-fr-item'), f = frCfg.fridges.find(x=>x.id===d.dataset.fid);
   const code8 = document.getElementById('fri-code').value; if(!code8){ alert('請選擇品項'); return; }
   const v = { code8, label: document.getElementById('fri-label').value.trim() || code8, cardExp: document.getElementById('fri-exp').value.trim(), cardNo: document.getElementById('fri-no').value.trim(), layer: +document.getElementById('fri-layer').value };
@@ -7462,15 +7530,14 @@ async function frSaveItem(){
   if(itemId) Object.assign(f.items.find(x=>x.id===itemId), v); else { itemId = frId(); f.items.push({ id: itemId, ...v }); }
   // 監視卡存到「目前選的月份」；冰箱設定裡的值當作之後新月份的預設
   frMonth.cards = frMonth.cards || {}; frMonth.cards[itemId] = { exp: v.cardExp, no: v.cardNo };
-  const ym = document.getElementById('fr-month').value; const { _prevColor, ...md } = frMonth;
-  closeModal('modal-fr-item'); renderFridge(); await frSaveCfg(); await frSet('fridge_month_'+ym, md);
+  closeModal('modal-fr-item'); renderFridge(); frSaveMonthSoon(); await frSaveCfg();
 }
 async function frDeleteItem(){
   const d = document.getElementById('modal-fr-item'), f = frCfg.fridges.find(x=>x.id===d.dataset.fid);
   f.items = f.items.filter(x=>x.id!==d.dataset.id); closeModal('modal-fr-item'); renderFridge(); await frSaveCfg();
 }
 async function frAllColor(v){
-  frCfg.fridges.forEach(f=>f.items.forEach(it=>{ if(!frMonth.color[it.id]) frMonth.color[it.id] = v; }));
+  frMonthFridges().forEach(f=>f.items.forEach(it=>{ if(!frMonth.color[it.id]) frMonth.color[it.id] = v; }));
   renderFridge(); frSaveMonthSoon();
 }
 
@@ -7559,8 +7626,8 @@ async function frBuildXlsx(b64, build, filename){
 const frRow = (r, cells, attrs) => `<row r="${r}"${attrs||''}>${cells.join('')}</row>`;
 async function frExportMonth(){
   const ym = document.getElementById('fr-month').value, roc = +ym.slice(0,4)-1911, mm = +ym.slice(5,7);
-  const fridges = frCfg.fridges.filter(f=>f.items.length);
-  if(!fridges.length){ alert('還沒有設定冰箱裡的疫苗'); return; }
+  const fridges = frMonthFridges().filter(f=>f.items.length);
+  if(!fridges.length){ alert(frIsPast()?'這個月沒有疫苗紀錄':'還沒有設定冰箱裡的疫苗'); return; }
   await frBuildXlsx(FR_MONTH_TPL, ()=>{
     const R = [], M = ['C1:K1','C3:E3','E5:G5','H5:I5','E6:G6','H6:I6','E7:G7','H7:I7','E8:G8','H8:I8','C9:D9','E10:I10','J10:K10'];
     R.push(frRow(1, ['C','D','E','F','G','H','I','J','K'].map((c,i)=> i===0 ? xStr('C1',48,'斗六市衛生所預防注射合約醫院') : xEmpty(c+'1',48)), ' ht="29.25" customHeight="1"'));
