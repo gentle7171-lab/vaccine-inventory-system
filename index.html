@@ -2549,7 +2549,7 @@ tr:hover td{background:#fafaf8}
 .fg label{font-size:13px;color:#666}
 .fg input,.fg select{padding:7px 9px;font-size:15px;border-radius:8px;border:1px solid #d5d5d5;background:#fff;color:#1a1a1a}
 .mfooter{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
-.role-wh #mst-sub-pages,.role-wh #mst-sub-accounts,.role-wh button[onclick="openVaccineModal()"],.role-wh button[onclick="openVaccineBatch()"],.role-wh #btn-del-vacc,.role-wh #vacc-danger,.role-wh #vacc-save-btn{display:none !important}
+.role-wh #mst-sub-pages,.role-wh #mst-sub-accounts,.role-wh button[onclick="openVaccineModal()"],.role-wh button[onclick="openVaccineBatch()"],.role-wh #vacc-view-batch,.role-wh #btn-del-vacc,.role-wh #vacc-danger,.role-wh #vacc-save-btn{display:none !important}
 body:not(.role-admin) .vimg-admin{display:none !important}
 #ov-groups td.ovc-dl{background:#F6F9FD}#ov-groups td.ovc-hw{background:#F5FAF7}#ov-groups td.ovc-wh{background:#FDFAF5}
 #ov-groups th.ovc-dl{background:#EAF1FA;color:#1B3A6B}#ov-groups th.ovc-hw{background:#E8F4EC;color:#155F45}#ov-groups th.ovc-wh{background:#F8EEDF;color:#8A5A12}
@@ -2567,6 +2567,10 @@ details.vsec>summary.vsec-title{cursor:pointer;margin-bottom:0;list-style-positi
 .vtag{display:inline-block;font-size:11px;line-height:1.5;padding:0 6px;border-radius:8px;margin:2px 4px 0 0;white-space:nowrap}
 .vtag-same{background:#FDECEC;color:#A32D2D}.vtag-next{background:#EAF1FB;color:#1B3A6B}
 .vtag-vial{background:#FFF3DC;color:#8A5A00}.vtag-skip{background:#EEE;color:#666}
+.vb-t{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px}
+.vb-t th{padding:8px 6px;background:#F5F7FA;color:#555;font-size:13px;font-weight:600;line-height:1.35;text-align:center;vertical-align:middle}
+.vb-t td{padding:8px 6px;border-top:1px solid #eee;vertical-align:middle}
+.vb-t th:first-child,.vb-t td:first-child{padding-left:14px}
 .vtag-lab{background:#E8F6EF;color:#1D7A55}.vtag-alias{background:#FFF8E1;color:#B8860B}
 
 .loading{text-align:center;padding:40px;color:#bbb;font-size:15px}
@@ -3203,9 +3207,10 @@ input[type=number]{-moz-appearance:textfield}
         <div style="margin-bottom:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
           <span style="display:inline-flex;border:1px solid #cfd6e2;border-radius:8px;overflow:hidden;font-size:14px">
             <span id="vacc-view-item" onclick="vaccSetView('item')" style="padding:6px 14px;cursor:pointer;background:#1B3A6B;color:#fff">依品項</span>
-            <span id="vacc-view-lot" onclick="vaccSetView('lot')" style="padding:6px 14px;cursor:pointer">依批號</span></span>
-          <input type="text" id="vacc-search" class="inp" style="width:280px" placeholder="搜尋盤點表名稱／商品名／NIIS名稱／8碼／庫存碼／疫苗代碼" oninput="if(vaccView==='lot')vlRender();renderActiveVaccTable();renderInactiveVaccTable()">
-          <select id="vacc-timing-filter" class="inp" style="width:180px" onchange="renderActiveVaccTable();renderInactiveVaccTable()">
+            <span id="vacc-view-lot" onclick="vaccSetView('lot')" style="padding:6px 14px;cursor:pointer">依批號</span>
+            <span id="vacc-view-batch" onclick="vaccSetView('batch')" style="padding:6px 14px;cursor:pointer">批次設定</span></span>
+          <input type="text" id="vacc-search" class="inp" style="width:280px" placeholder="搜尋盤點表名稱／商品名／NIIS名稱／8碼／庫存碼／疫苗代碼" oninput="if(vaccView==='lot')vlRender();if(vaccView==='batch')vbRender();renderActiveVaccTable();renderInactiveVaccTable()">
+          <select id="vacc-timing-filter" class="inp" style="width:180px" onchange="if(vaccView==='batch')vbRender();renderActiveVaccTable();renderInactiveVaccTable()">
             <option value="">申報時效：全部</option>
             <option value="next_day">隔天申報</option>
             <option value="same_day">當天申報</option>
@@ -3213,6 +3218,7 @@ input[type=number]{-moz-appearance:textfield}
           </select>
         </div>
         <div id="vacc-lot-view" style="display:none"></div>
+        <div id="vacc-batch-view" style="display:none"></div>
         <div id="vacc-item-view">
         <!-- 啟用中 -->
         <div style="font-size:14px;font-weight:600;color:#1B3A6B;margin-bottom:6px">啟用中品項 <span style="font-size:12px;font-weight:400;color:#999">🔀 可直接拖曳整列調整顯示順序（只影響這份清單，不影響其他畫面）</span></div>
@@ -8946,6 +8952,7 @@ async function renderVaccines(){
   // 已停用
   vaccInactiveRaw = inactive||[];
   renderInactiveVaccTable();
+  if(vaccView==='batch') vbRender();
 
   updateVaccDelBtn();
 }
@@ -9019,13 +9026,93 @@ function toggleVaccAliases(code8){
 /* ── 疫苗主檔：依批號檢視（只看不改；一個批號一列，可排序） ── */
 let vaccView = 'item', vlData = null, vlSort = { key:'exp', dir:1 }, vlOnlyActive = true, vlOnly6m = false;
 function vaccSetView(v){
+  if(v==='batch' && !(me && me.role==='admin')) v = 'item';
   vaccView = v;
   document.getElementById('vacc-view-item').style.cssText = 'padding:6px 14px;cursor:pointer;' + (v==='item'?'background:#1B3A6B;color:#fff':'');
   document.getElementById('vacc-view-lot').style.cssText = 'padding:6px 14px;cursor:pointer;' + (v==='lot'?'background:#1B3A6B;color:#fff':'');
+  document.getElementById('vacc-view-batch').style.cssText = 'padding:6px 14px;cursor:pointer;' + (v==='batch'?'background:#1B3A6B;color:#fff':'');
+  document.getElementById('vacc-batch-view').style.display = v==='batch' ? '' : 'none';
   document.getElementById('vacc-item-view').style.display = v==='item' ? '' : 'none';
   document.getElementById('vacc-lot-view').style.display = v==='lot' ? '' : 'none';
-  document.getElementById('vacc-timing-filter').style.display = v==='item' ? '' : 'none';
+  document.getElementById('vacc-timing-filter').style.display = v!=='lot' ? '' : 'none';
   if(v==='lot') vlLoad();
+  if(v==='batch') vbRender();
+}
+/* ── 疫苗主檔：批次設定（全部使用中品項排成一張表直接點，按儲存才寫入；跟單品編輯改的是同一份設定） ── */
+const VB_COLS = [
+  { k:'whole_vial_deduct', l:'整瓶扣帳', h:'整瓶<br>扣帳', tip:'多人瓶，藥庫領用即整瓶扣帳' },
+  { k:'skip_stock_compare', l:'不比對庫存報表', h:'不比對<br>庫存報表', tip:'庫存報表不可信，改用盤點量核對' },
+  { k:'usage_per_row_one', l:'每筆算 1 支', h:'每筆<br>算 1 支', tip:'上傳耗用時，每一筆固定算 1 支' },
+  { k:'lot_append_expiry', l:'批號補效期', h:'批號<br>補效期', tip:'匯入藥庫進出貨時，批號自動補上效期' },
+  { k:'lab_form_reminder', l:'檢驗單提醒', h:'檢驗單<br>提醒', tip:'' },
+  { k:'staff_item', l:'員工用', h:'員工用', tip:'院區要手動登記斗六／虎尾' }
+];
+let vbEdit = {}, vbSaving = false;   // vbEdit：8碼 -> {欄位: 新值}，只放跟原本不一樣的
+const vbOld = (v, k) => k==='niis_declare_timing' ? (v[k]==='same_day' ? 'same_day' : 'next_day') : !!v[k];
+const vbNow = (v, k) => { const e = vbEdit[v.drug_code8]; return e && k in e ? e[k] : vbOld(v, k); };
+const vbTxt = (k, x) => k==='niis_declare_timing' ? (x==='same_day' ? '當天' : '隔天') : (x ? '有' : '沒有');
+function vbPut(v, k, val){
+  const c = v.drug_code8, e = vbEdit[c] || {};
+  if(val === vbOld(v, k)) delete e[k]; else e[k] = val;
+  if(Object.keys(e).length) vbEdit[c] = e; else delete vbEdit[c];
+}
+function vbSet(code8, k, val){ const it = vaccActiveRows.find(x=>x.v.drug_code8===code8); if(!it || vbSaving) return; vbPut(it.v, k, val); vbRender(); }
+// 篩選看的是「已存檔」的時效，改到一半的列才不會突然消失
+function vbShown(){
+  const kw = (document.getElementById('vacc-search').value||'').trim().toLowerCase(), t = document.getElementById('vacc-timing-filter').value;
+  return vaccActiveRows.map(x=>x.v).filter(v=>vaccMatchesKeyword(v, kw) && vaccMatchesTiming(v, t));
+}
+function vbAllTiming(val){ if(vbSaving) return; vbShown().filter(v=>v.niis_code).forEach(v=>vbPut(v, 'niis_declare_timing', val)); vbRender(); }
+function vbReset(){ if(vbSaving) return; vbEdit = {}; vbRender(); }
+function vbRender(){
+  const box = document.getElementById('vacc-batch-view'), sc = box.querySelector('.vb-scroll'), left = sc ? sc.scrollLeft : 0;
+  if(!(me && me.role==='admin')){ box.innerHTML = ''; return; }
+  // 品項重新讀取後，已經跟資料庫一樣的就不算變更
+  Object.keys(vbEdit).forEach(c=>{ const it = vaccActiveRows.find(x=>x.v.drug_code8===c); if(!it){ delete vbEdit[c]; return; } Object.keys({...vbEdit[c]}).forEach(k=>vbPut(it.v, k, vbEdit[c][k])); });
+  const rows = vbShown(), cols = VB_COLS.filter(c=>vaccActiveRows.some(x=>c.k in x.v)), n = Object.keys(vbEdit).length;
+  const was = (v, k) => vbNow(v,k)!==vbOld(v,k) ? `<div style="font-size:11px;color:#8A5A00;margin-top:2px;white-space:nowrap">原本：${vbTxt(k, vbOld(v,k))}</div>` : '';
+  const bg = (v, k) => vbNow(v,k)!==vbOld(v,k) ? ' style="background:#FFF4D6"' : '';
+  const seg = v => { const k = 'niis_declare_timing', now = vbNow(v,k);
+    if(!v.niis_code) return '<td class="c" style="color:#bbb;font-size:13px">不需申報</td>';
+    return `<td class="c"${bg(v,k)}><span style="display:inline-flex;border:1px solid #cfd6e2;border-radius:7px;overflow:hidden;font-size:13px;background:#fff">${['next_day','same_day'].map(x=>
+      `<span role="button" style="padding:4px 12px;cursor:pointer;white-space:nowrap;${now===x?'background:#1B3A6B;color:#fff':''}" onclick="vbSet('${v.drug_code8}','${k}','${x}')">${vbTxt(k,x)}</span>`).join('')}</span>${was(v,k)}</td>`; };
+  box.innerHTML = `<div style="background:#fff;border:1px solid #e3e3e3;border-radius:12px"><div class="vb-scroll" style="overflow-x:auto;border-radius:12px"><table class="vb-t" data-nosort style="min-width:${360+cols.length*80}px">
+    <colgroup><col><col style="width:140px">${cols.map(()=>'<col style="width:80px">').join('')}</colgroup>
+    <thead><tr><th style="text-align:left">品項 <span style="font-weight:400;color:#999">（使用中 ${rows.length} 項）</span></th>
+      <th>申報時效<div style="font-weight:400;font-size:12px;white-space:nowrap"><a href="javascript:void 0" onclick="vbAllTiming('next_day')">全部隔天</a>　<a href="javascript:void 0" onclick="vbAllTiming('same_day')">全部當天</a></div></th>
+      ${cols.map(c=>`<th title="${c.tip}">${c.h}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(v=>`<tr><td><div style="font-weight:600;line-height:1.35">${frEsc(v.tally_name)}</div><div style="font-size:12px;color:#999">${frEsc(v.stock_code4||'')}${v.stock_code4?'　':''}<span style="color:#bbb">${frEsc(v.drug_code8)}</span></div></td>${seg(v)}${cols.map(c=>
+      `<td class="c"${bg(v,c.k)}><input type="checkbox" aria-label="${c.l}" style="width:18px;height:18px;accent-color:#1B3A6B;cursor:pointer" ${vbNow(v,c.k)?'checked':''} onchange="vbSet('${v.drug_code8}','${c.k}',this.checked)">${was(v,c.k)}</td>`).join('')}</tr>`).join('')
+      || `<tr><td colspan="${cols.length+2}" style="text-align:center;color:#bbb;padding:20px">沒有符合的品項</td></tr>`}</tbody></table></div>
+    ${n ? `<div style="position:sticky;bottom:0;z-index:3;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;background:#FFF9EA;border-top:1px solid #E8C46A;border-radius:0 0 12px 12px">
+      <span style="flex:1;min-width:110px;font-size:14px;color:#8A5A00;font-weight:600">改了 ${n} 個品項，還沒儲存</span>
+      <button class="btn" onclick="vbReset()">全部復原</button><button class="btn btn-primary" onclick="vbSave()">儲存變更</button></div>` : ''}</div>
+    <div style="font-size:12px;color:#999;margin-top:6px;line-height:1.7">「全部隔天／全部當天」只會改上面列出來的品項，可以先搜尋再按。每瓶劑量、效期天數、撥補、別名請到「依品項 → 編輯」改。</div>`;
+  const s2 = box.querySelector('.vb-scroll'); if(s2) s2.scrollLeft = left;
+}
+async function vbSave(){
+  if(vbSaving) return;
+  const items = vaccActiveRows.map(x=>x.v).filter(v=>vbEdit[v.drug_code8]); if(!items.length) return;
+  const label = k => k==='niis_declare_timing' ? '申報時效' : VB_COLS.find(c=>c.k===k).l;
+  const html = `<div style="font-size:14px;color:#666;margin-bottom:6px">共 ${items.length} 個品項，儲存後馬上生效：</div>` + items.map(v=>{ const e = vbEdit[v.drug_code8];
+    return `<div style="padding:6px 0;border-top:1px solid #eee"><div style="font-weight:600;font-size:14px;line-height:1.4">${frEsc(v.tally_name)}</div>${Object.keys(e).map(k=>`<div style="font-size:13px;color:#555">${label(k)}：${vbTxt(k,vbOld(v,k))} → <b style="color:#1B3A6B">${vbTxt(k,e[k])}</b></div>`).join('')}${e.whole_vial_deduct===true && Number(v.doses_per_vial||1)===1 ? '<div style="font-size:13px;color:#A32D2D">⚠️ 每瓶劑量是 1，整瓶扣帳通常要大於 1，請確認</div>' : ''}</div>`; }).join('');
+  if(!await appConfirm('', { title:'確認要改這些設定', html, okText:'儲存', kind:'confirm' })) return;
+  vbSaving = true;
+  // 改法一樣的品項一起寫，只送有改的欄位
+  const groups = {}; items.forEach(v=>{ const e = vbEdit[v.drug_code8], g = JSON.stringify(Object.keys(e).sort().map(k=>[k,e[k]])); (groups[g] = groups[g] || []).push(v.drug_code8); });
+  const fail = []; let ok = 0;
+  try{
+    for(const [g, codes] of Object.entries(groups)){
+      const { data, error } = await sb.from('vaccine_master').update(Object.fromEntries(JSON.parse(g))).in('drug_code8', codes).select('drug_code8');
+      const done = new Set(error ? [] : (data||[]).map(x=>x.drug_code8));
+      codes.forEach(c=>{ if(done.has(c)){ ok++; delete vbEdit[c]; } else fail.push(c); });
+      if(error) console.error('vbSave', error);
+    }
+  }catch(e){ console.error('vbSave', e); items.forEach(v=>{ if(vbEdit[v.drug_code8] && !fail.includes(v.drug_code8)) fail.push(v.drug_code8); }); }
+  vbSaving = false;
+  await renderVaccines();
+  if(fail.length) alert(`⚠️ ${ok} 個品項已儲存，${fail.length} 個沒有存到：\n${fail.map(c=>{ const v = items.find(x=>x.drug_code8===c); return v ? v.tally_name : c; }).join('\n')}\n請再按一次儲存`);
+  else appToast(`已更新 ${ok} 個品項`);
 }
 async function vlLoad(){
   const box = document.getElementById('vacc-lot-view');
