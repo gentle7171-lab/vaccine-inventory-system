@@ -13367,13 +13367,15 @@ async function renderNiisStockCheck(vmaster, date, prevDate){
   });
 
   // 往前找「最近一次該品項需要的站點資料（庫存報表或盤點，視品項而定）都齊全」的日期
-  function findBaseDate(code8, td, sumMap, stationsMap){
-    const required = requiredStationsFor(code8);
+  // skip：可以不用齊的站（第一次撥補過去、之前沒盤過的院區）
+  function findBaseDate(code8, td, sumMap, stationsMap, skip){
+    const required = [...requiredStationsFor(code8)].filter(s=>!(skip||[]).includes(s));
+    if(!required.length) return null;
     let d = shiftDate(td, -1);
     for(let i=0; i<LOOKBACK_DAYS; i++){
       const key = d+'|'+code8;
       const have = stationsMap[key];
-      if(have && [...required].every(s=>have.has(s))) return d;
+      if(have && required.every(s=>have.has(s))) return d;
       d = shiftDate(d, -1);
     }
     return null;
@@ -13393,7 +13395,15 @@ async function renderNiisStockCheck(vmaster, date, prevDate){
     const curHave = stationsMap[curKey];
     const curComplete = !!(curHave && [...required].every(s=>curHave.has(s)));
     const curTotal = curComplete ? sumMap[curKey] : null;
-    const baseDate = findBaseDate(it.drug_code8, td, sumMap, stationsMap);
+    const stLabel = {'6101':'斗六','6201':'虎尾','6000':'藥庫'};
+    // 當天之前 14 天都沒有資料的站
+    const neverBefore = [...required].filter(st=>{
+      for(let i=1; i<=LOOKBACK_DAYS; i++){ const h = stationsMap[shiftDate(td,-i)+'|'+it.drug_code8]; if(h && h.has(st)) return false; }
+      return true;
+    });
+    // 依盤點量核對的品項第一次撥補到某院區：當天有盤、之前 14 天都沒盤過，之前就當作 0
+    const zeroSt = it.skip_stock_compare && curComplete ? neverBefore : [];
+    const baseDate = findBaseDate(it.drug_code8, td, sumMap, stationsMap, zeroSt);
     const baseKey = baseDate ? baseDate+'|'+it.drug_code8 : null;
     const baseTotal = baseDate ? sumMap[baseKey] : null;
 
@@ -13419,18 +13429,14 @@ async function renderNiisStockCheck(vmaster, date, prevDate){
     const dayUsage = it.vial_mode ? ((vialUsageByCodeDate[it.drug_code8] && vialUsageByCodeDate[it.drug_code8][td]) || 0) : dayRaw;
     const expect = baseTotal!==null ? baseTotal + txIn - txOut - usage : null;
     let status;
-    // 顯示「近14天裡，哪些院區一直沒有資料」，方便知道要補哪裡
-    const stLabel = {'6101':'斗六','6201':'虎尾','6000':'藥庫'};
-    const neverHave = [...required].filter(st=>{
-      let d = td;
-      for(let i=0; i<=LOOKBACK_DAYS; i++){ const h = stationsMap[d+'|'+it.drug_code8]; if(h && h.has(st)) return false; d = shiftDate(d,-1); }
-      return true;
-    }).map(st=>stLabel[st]||st);
-    const missHint = neverHave.length ? `<div style="font-size:12px;color:#A32D2D;margin-top:4px">近${LOOKBACK_DAYS}天完全沒有：${neverHave.join('、')}的${useTally?'盤點':'庫存報表'}</div>` : '';
-    if(baseDate===null) status = `<span class="badge" style="background:#f0f0ee;color:#999;font-size:13px">近${LOOKBACK_DAYS}天找不到完整${sourceLabel}</span>${missHint}`;
+    const srcWord = useTally ? '盤點' : '庫存報表';
+    const nm = a => a.map(st=>stLabel[st]||st).join('、');
+    // 找不到比對基準：直接寫出缺哪個院區，方便知道要補哪裡
+    if(baseDate===null) status = `<div style="font-size:13px;color:#888;min-width:130px;line-height:1.5">沒有之前的數量可以比<div style="font-size:12px;color:#A32D2D">${neverBefore.length ? `${nm(neverBefore)}前 ${LOOKBACK_DAYS} 天沒有${srcWord}` : `前 ${LOOKBACK_DAYS} 天${nm([...required])}沒有同一天都有${srcWord}`}</div></div>`;
     else if(curTotal===null) status = '<span class="badge" style="background:#f0f0ee;color:#999;font-size:13px">當天資料不全</span>';
     else if(expect===curTotal) status = '<span class="badge b-ok" style="font-size:13px">✓ 吻合</span>';
     else status = `<span class="badge b-err" style="font-size:13px">✕ 差 ${curTotal-expect}</span>`;
+    if(baseDate && zeroSt.length) status += `<div style="font-size:12px;color:#888;min-width:130px;margin-top:3px">${nm(zeroSt)}之前沒有盤點，以 0 計</div>`;
     return { ...it, fallback, baseDate, gapDays, prevTotal: baseTotal, usage, dayUsage, dayRaw, rawUsageTotal, txIn, txOut, expect, curTotal, status, sourceLabel, note: noteMap[it.drug_code8+'|'+it.target_date] || '' };
   }).sort((a,b)=>(a.tally_name||a.niis_name||'').localeCompare(b.tally_name||b.niis_name||''));
 
