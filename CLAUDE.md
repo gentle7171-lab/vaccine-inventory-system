@@ -40,7 +40,7 @@
 - **部署**：GitHub Pages，https://gentle7171-lab.github.io/vaccine-inventory-system/ 。推上 main 後約 1～2 分鐘生效；手機可能有快取，要重新整理。
 - **後端**：Supabase（PostgREST），前端直接用 `supabase-js@2` 讀寫。
 - **外部函式庫**（CDN）：supabase-js v2、SheetJS（XLSX）、JSZip、qrcode-generator（嵌在檔案裡）。
-- **登入**：自訂的 `users` 表（emp_id、name、role）。role：`admin`（使用者本人）、`warehouse`（藥庫）、其他為院區藥師。
+- **登入**：自訂的 `users` 表（emp_id、name、role）。role：`admin`（使用者本人）、`warehouse`（藥庫）、其他為院區藥師。除了 `admin`，其他人 5 分鐘沒動作自動登出（最後 1 分鐘倒數提醒，`idleTick`）。
 - **院區代碼**：`dl` 斗六、`hw` 虎尾、`wh` 藥庫。庫存報表站碼：6101 斗六、6201 虎尾、6000 藥庫。耗用報表「窗口」欄：A＝斗六、D＝虎尾，沒有窗口＝住院（存成 campus `none`）。
 
 ---

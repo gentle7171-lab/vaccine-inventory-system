@@ -4260,7 +4260,7 @@ function remindRefreshSoon(ms){
 }
 { const _from = sb.from.bind(sb);
   sb.from = t => { const b = _from(t);
-    if(REMIND_TABLES.has(t)) ['insert','update','upsert','delete'].forEach(m=>{ const o = b[m]; if(typeof o==='function') b[m] = function(...a){ remindRefreshSoon(); return o.apply(this, a); }; });
+    if(REMIND_TABLES.has(t)) ['insert','update','upsert','delete'].forEach(m=>{ const o = b[m]; if(typeof o==='function') b[m] = function(...a){ remindRefreshSoon(); idleTouch(); return o.apply(this, a); }; });
     return b; }; }
 // 別台電腦（例如藥師）盤點、上傳的資料：回到這個畫面、或每 5 分鐘，重新算一次
 document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible' && Date.now()-remindLastAt > 60000) remindRefreshSoon(0); });
@@ -4444,6 +4444,7 @@ function finishLogin(user){
 
   me = user;
   me._loginCampus = loginCampus;
+  idleLast = Date.now();
   initApp();
 }
 
@@ -4457,6 +4458,56 @@ function logout(){
   document.getElementById('s-app').classList.remove('active');
   document.getElementById('s-login').classList.add('active');
 }
+
+/* ── 太久沒動靜自動登出：除了 role=admin，其他人 5 分鐘沒動作就登出，最後 1 分鐘倒數提醒 ──
+   用時間差判斷（不靠計時器累加），電腦睡眠、手機鎖屏回來也會立刻登出。
+   登出用重新載入，前一個人開到一半的視窗、數字都會清掉，不會留給下一個人。 */
+const IDLE_MS = 5*60000, IDLE_WARN_MS = 60000;
+let idleLast = Date.now();
+const idleOn = () => !!me && me.role !== 'admin';
+function idleHideWarn(){ const w = document.getElementById('idle-warn'); if(w) w.remove(); }
+function idleLogout(){
+  me = null;
+  try{ sessionStorage.setItem('idleOut', '1'); }catch(e){}
+  location.reload();
+}
+function idleTick(){
+  if(!idleOn()){ idleHideWarn(); return; }
+  const left = IDLE_MS - (Date.now() - idleLast);
+  if(left <= 0){ idleLogout(); return; }
+  if(left > IDLE_WARN_MS){ idleHideWarn(); return; }
+  let w = document.getElementById('idle-warn');
+  if(!w){
+    w = document.createElement('div'); w.id = 'idle-warn';
+    w.style.cssText = 'position:fixed;inset:0;background:rgba(20,30,50,0.45);z-index:10002;display:flex;align-items:center;justify-content:center;padding:16px';
+    w.innerHTML = `<div style="background:#fff;border-radius:14px;width:100%;max-width:380px;overflow:hidden;box-shadow:0 12px 32px rgba(0,0,0,0.25);text-align:center">
+      <div style="background:#1B3A6B;color:#fff;padding:12px 18px;font-size:16px;font-weight:600">還在使用嗎？</div>
+      <div style="padding:18px;font-size:15px;line-height:1.7;color:#333">${frEsc(me.name||'')}　<b id="idle-left" style="font-size:22px;color:#A32D2D"></b> 秒後自動登出
+        <div style="font-size:13px;color:#A32D2D">還沒儲存的內容會不見</div></div>
+      <div style="padding:0 18px 16px"><button class="btn btn-primary">繼續使用</button></div></div>`;
+    document.body.appendChild(w);
+  }
+  document.getElementById('idle-left').textContent = Math.ceil(left/1000);
+}
+// 有動作就重新計時；但如果早就超過時間（例如電腦剛睡醒），這一下不算，直接登出
+function idleTouch(e){
+  if(!idleOn()) return;
+  if(Date.now() - idleLast >= IDLE_MS){ if(e){ e.stopImmediatePropagation(); if(e.cancelable) e.preventDefault(); } idleLogout(); return; }
+  if(e && e.type === 'pointermove'){ const k = e.screenX+','+e.screenY; if(k === idlePos) return; idlePos = k; }   // 滑鼠沒真的移動不算
+  // 提醒跳出來之後要按一下（或按鍵）才算繼續，避免滑鼠一動視窗就不見、誤點到後面的按鈕
+  if(e && document.getElementById('idle-warn')){
+    if(e.type === 'keydown'){ e.stopImmediatePropagation(); e.preventDefault(); }
+    else if(e.type !== 'click') return;
+  }
+  idleLast = Date.now(); idleHideWarn();
+}
+let idlePos = '';
+['click','keydown','pointerdown'].forEach(t=>window.addEventListener(t, idleTouch, true));
+['pointermove','input','wheel','touchmove','scroll'].forEach(t=>window.addEventListener(t, idleTouch, { capture:true, passive:true }));
+document.addEventListener('visibilitychange', idleTick);
+setInterval(idleTick, 1000);
+try{ if(sessionStorage.getItem('idleOut')){ sessionStorage.removeItem('idleOut');
+  const m = document.getElementById('u-err'); m.textContent = '超過 5 分鐘沒有動作，已自動登出，請重新登入'; m.style.display = 'block'; } }catch(e){}
 
 async function initApp(){
   document.getElementById('s-login').classList.remove('active');
